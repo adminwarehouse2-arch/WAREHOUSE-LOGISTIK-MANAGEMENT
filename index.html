@@ -159,7 +159,7 @@
       activeMenu: 'Routing',
       activeSubmenu: '',
       menus: DEFAULT_MENUS,
-      expandedMenus: {},
+      expandedMenus: { Routing: true },
       masters: [],
       currentSheet: null,
       currentTable: null,
@@ -589,7 +589,7 @@
     function getTarikanReportType() {
       const sub = String(state.activeSubmenu || '').toLowerCase();
       if (sub.includes('pending transaction')) return 'pending';
-      if (sub.includes('product sales') || sub.includes('produk sales')) return 'sales';
+      if (sub.includes('product sales') || sub.includes('produk sales') || sub.includes('recapitulation')) return 'sales';
       return null;
     }
 
@@ -861,4 +861,3 @@
   </script>
 </body>
 </html>
- 
