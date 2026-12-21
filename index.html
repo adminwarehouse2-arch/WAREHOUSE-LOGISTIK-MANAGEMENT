@@ -39,6 +39,8 @@
     .topbar { height: 48px; background: var(--teal); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
     .content { padding: 18px; }
     .panel { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 16px; }
+    .meta-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .badge { display: inline-block; background: #e6fffa; color: var(--teal-dark); border: 1px solid #99f6e4; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     .grid-masters { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 14px 0; }
     .master-btn { padding: 14px 12px; border: 0; border-radius: 5px; background: var(--teal); color: #fff; font-weight: 600; cursor: pointer; }
     .master-btn:hover { background: var(--teal-dark); }
@@ -83,6 +85,7 @@
       <header class="topbar">
         <span id="pageTitle">Routing</span>
         <div>
+          <span id="syncStatus" class="badge" style="background:rgba(255,255,255,.16);color:#fff;border-color:transparent">Auto-sync: 20s</span>
           <button id="refreshBtn" class="pill-btn">Refresh Master</button>
           <button id="logoutBtn" class="pill-btn">Logout</button>
         </div>
@@ -96,7 +99,8 @@
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbwlSh4a-NhC1UzqiOIvld1H_Q74WCyj8izx5E6d4yQMUKW8HhNrwena-yRECAmiypTf/exec';
     const MENUS = ['Routing', 'Armada', 'Inventory', 'Stock Opname', 'Arus Kas', 'Master', 'Report'];
-    let state = { token: '', user: null, activeMenu: 'Routing', masters: [] };
+    let state = { token: '', user: null, activeMenu: 'Routing', masters: [], currentSheet: null, lastSignature: '' };
+    let syncTimer = null;
 
     const $ = (id) => document.getElementById(id);
 
@@ -114,6 +118,7 @@
       document.querySelectorAll('#navMenu button').forEach(btn => {
         btn.onclick = () => {
           state.activeMenu = btn.dataset.menu;
+          state.currentSheet = null;
           $('pageTitle').textContent = state.activeMenu;
           renderNav();
           renderPanel();
@@ -126,7 +131,7 @@
         const cbName = '__whCb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
         const script = document.createElement('script');
         const url = new URL(API_URL);
-        Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+        Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
         url.searchParams.set('callback', cbName);
 
         const timer = setTimeout(() => {
@@ -156,10 +161,10 @@
     async function api(params) {
       try {
         const url = new URL(API_URL);
-        Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+        Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 7000);
-        const res = await fetch(url.toString(), { signal: controller.signal });
+        const res = await fetch(url.toString(), { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timer);
         return await res.json();
       } catch (_) {
@@ -167,31 +172,69 @@
       }
     }
 
-    async function loadMasters() {
+    async function loadMasters(silent = false) {
+      if (!state.token) return;
       const res = await api({ action: 'masters', token: state.token });
       if (res && res.ok) {
-        state.masters = res.sheets || [];
-        if (state.activeMenu === 'Master') renderPanel();
+        const nextMasters = res.sheets || [];
+        const sig = JSON.stringify(nextMasters);
+        state.masters = nextMasters;
+        $('syncStatus').textContent = 'Sync: ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        if (state.activeMenu === 'Master' && !state.currentSheet && (!silent || sig !== state.lastSignature)) {
+          state.lastSignature = sig;
+          renderPanel();
+        }
       }
     }
 
-    async function openMasterSheet(name) {
-      $('panel').innerHTML = `<h3>${name}</h3><p>Memuat data...</p>`;
+    function escapeHtml(val) {
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function openMasterSheet(name, silent = false) {
+      state.currentSheet = name;
+      const existingSearch = $('tableSearch') ? $('tableSearch').value : '';
+      if (!silent) {
+        $('panel').innerHTML = `<h3>${escapeHtml(name)}</h3><p>Memuat data...</p>`;
+      }
       const res = await api({ action: 'sheet', token: state.token, name });
-      if (!res || !res.ok) return ($('panel').innerHTML = `<p>${(res && res.message) || 'Gagal memuat sheet.'}</p>`);
-      const { headers, rows } = res.data;
-      const headHtml = headers.map(h => `<th>${h}</th>`).join('');
-      const renderRows = (filtered) => filtered.map(r => `<tr>${r.map(c => `<td>${c ?? ''}</td>`).join('')}</tr>`).join('');
+      if (!res || !res.ok) {
+        if (!silent) $('panel').innerHTML = `<p>${escapeHtml((res && res.message) || 'Gagal memuat sheet.')}</p>`;
+        return;
+      }
+      const { headers = [], rows = [], totalColumns = headers.length } = res.data || {};
+      const headHtml = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+      const renderRows = (filtered) => filtered.map(r => {
+        const cells = Array.from({ length: headers.length }, (_, i) => `<td>${escapeHtml(r[i] ?? '')}</td>`).join('');
+        return `<tr>${cells}</tr>`;
+      }).join('');
+
+      const qLower = existingSearch.toLowerCase();
+      const initialRows = qLower
+        ? rows.filter(r => r.some(c => String(c ?? '').toLowerCase().includes(qLower)))
+        : rows;
 
       $('panel').innerHTML = `
-        <button id="backMaster" class="pill-btn" style="background:#0b8793;margin-left:0;margin-bottom:10px">← Kembali ke Master Data</button>
-        <h3>${name}</h3>
-        <input id="tableSearch" class="search-input" placeholder="Cari data..." />
+        <div class="meta-row">
+          <div>
+            <button id="backMaster" class="pill-btn" style="background:#0b8793;margin-left:0;margin-right:8px">← Kembali ke Master Data</button>
+            <strong style="font-size:17px">${escapeHtml(name)}</strong>
+          </div>
+          <span class="badge">${totalColumns} Kolom · ${rows.length} Baris</span>
+        </div>
+        <input id="tableSearch" class="search-input" placeholder="Cari data..." value="${escapeHtml(existingSearch)}" />
         <div class="table-wrap">
-          <table><thead><tr>${headHtml}</tr></thead><tbody id="tableBody">${renderRows(rows)}</tbody></table>
+          <table><thead><tr>${headHtml}</tr></thead><tbody id="tableBody">${renderRows(initialRows)}</tbody></table>
         </div>
       `;
-      $('backMaster').onclick = () => renderPanel();
+      $('backMaster').onclick = () => {
+        state.currentSheet = null;
+        renderPanel();
+      };
       $('tableSearch').oninput = (e) => {
         const q = e.target.value.toLowerCase();
         const filtered = rows.filter(r => r.some(c => String(c ?? '').toLowerCase().includes(q)));
@@ -201,19 +244,37 @@
 
     function renderPanel() {
       if (state.activeMenu !== 'Master') {
-        $('panel').innerHTML = `<h3>${state.activeMenu}</h3><p>Modul ${state.activeMenu} siap dihubungkan ke sheet transaksi.</p>`;
+        $('panel').innerHTML = `<h3>${escapeHtml(state.activeMenu)}</h3><p>Modul ${escapeHtml(state.activeMenu)} siap dihubungkan ke sheet transaksi.</p>`;
+        return;
+      }
+      if (state.currentSheet) {
+        openMasterSheet(state.currentSheet, true);
         return;
       }
       const cards = state.masters.length
-        ? state.masters.map(s => `<button class="master-btn" data-sheet="${s.name}">${s.label}</button>`).join('')
-        : '<p>Belum ada sheet dengan awalan <b>MASTER </b> (selain MASTER ADMIN).</p>';
+        ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
+        : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
       $('panel').innerHTML = `
-        <h3>Master Data</h3>
+        <div class="meta-row">
+          <h3 style="margin:0">Master Data</h3>
+          <span class="badge">${state.masters.length} Sheet Master</span>
+        </div>
         <div class="grid-masters">${cards}</div>
       `;
       document.querySelectorAll('.master-btn').forEach(b => {
-        b.onclick = () => openMasterSheet(b.dataset.sheet);
+        b.onclick = () => openMasterSheet(b.dataset.sheet, false);
       });
+    }
+
+    function startAutoSync() {
+      if (syncTimer) clearInterval(syncTimer);
+      syncTimer = setInterval(async () => {
+        if (!state.token) return;
+        await loadMasters(true);
+        if (state.activeMenu === 'Master' && state.currentSheet) {
+          await openMasterSheet(state.currentSheet, true);
+        }
+      }, 20000);
     }
 
     $('loginForm').onsubmit = async (e) => {
@@ -240,14 +301,22 @@
     function startApp() {
       $('loginView').style.display = 'none';
       $('appView').style.display = 'flex';
-      $('userInfo').innerHTML = `<b>${state.user.id}</b><br>${state.user.bagian}`;
+      $('userInfo').innerHTML = `<b>${escapeHtml(state.user.id)}</b><br>${escapeHtml(state.user.bagian)}`;
       renderNav();
       renderPanel();
-      loadMasters();
+      loadMasters(false);
+      startAutoSync();
     }
 
-    $('refreshBtn').onclick = loadMasters;
+    $('refreshBtn').onclick = async () => {
+      await loadMasters(false);
+      if (state.activeMenu === 'Master' && state.currentSheet) {
+        await openMasterSheet(state.currentSheet, false);
+      }
+    };
+
     $('logoutBtn').onclick = () => {
+      if (syncTimer) clearInterval(syncTimer);
       sessionStorage.removeItem('wh_auth');
       location.reload();
     };
