@@ -536,9 +536,6 @@
       document.querySelectorAll('.master-btn').forEach(b => {
         b.onclick = () => openMasterSheet(b.dataset.sheet, false);
       });
-      } catch (err) {
-        $('panel').innerHTML = `<p style="color:#b91c1c">Error: ${escapeHtml(err && err.message ? err.message : String(err))}</p>`;
-      }
     }
 
     function startAutoSync() {
@@ -599,10 +596,14 @@
 
     const saved = sessionStorage.getItem('wh_auth');
     if (saved) {
-      const parsed = JSON.parse(saved);
-      state.token = parsed.token;
-      state.user = parsed.user;
-      startApp();
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.token && parsed.user) {
+          state.token = parsed.token;
+          state.user = parsed.user;
+          startApp();
+        }
+      } catch (_) {}
     }
   </script>
 
@@ -1149,7 +1150,7 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
       let meta = { headers: [], rows: [], armadaList: [], statusList: [], customers: [] };
       let selectedRowIndex = null;
       let currentPage = 1;
-      const RN_RN_PAGE_SIZE = 30;
+      const RN_PAGE_SIZE = 30;
 
       function populateCustomerSelect(selectedEsb, selectedDest) {
         const custSel = $('rnCustomer');
