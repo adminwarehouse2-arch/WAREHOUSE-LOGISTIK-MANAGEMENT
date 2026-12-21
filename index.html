@@ -1377,7 +1377,7 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
       $('rnPanLeft').onclick = () => { $('rnScrollBox').scrollLeft = Math.max(0, $('rnScrollBox').scrollLeft - 360); };
       $('rnPanRight').onclick = () => { $('rnScrollBox').scrollLeft = $('rnScrollBox').scrollLeft + 360); };
 
-      $('rnSaveBtn').onclick = async () => {
+      $('rnSaveBtn').onclick = function() {
         if (!selectedRowIndex) {
           $('rnStatusMsg').style.color = '#b91c1c';
           $('rnStatusMsg').textContent = 'Klik tombol Edit pada baris yang ingin diubah terlebih dahulu.';
@@ -1400,36 +1400,32 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
           isClosedStatus(statusVal) ? (($('rnNotedClosed') || {}).value || '') : ''
         ];
 
+        const payload = {
+          action: 'upsert_routing_new',
+          token: state.token,
+          rowIndex: selectedRowIndex,
+          row: JSON.stringify(rowValues)
+        };
+
         $('rnSaveBtn').disabled = true;
         $('rnStatusMsg').style.color = '#0f766e';
         $('rnStatusMsg').textContent = 'Menyimpan ke ROUTING NEW...';
-        try {
-          let res;
-          try {
-            res = await routingApi({
-              action: 'upsert_routing_new',
-              token: state.token,
-              rowIndex: selectedRowIndex,
-              row: JSON.stringify(rowValues)
-            });
-          } catch (_) {
-            res = await api({
-              action: 'upsert_routing_new',
-              token: state.token,
-              rowIndex: selectedRowIndex,
-              row: JSON.stringify(rowValues)
-            });
-          }
-          if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
-          $('rnStatusMsg').style.color = '#0f766e';
-          $('rnStatusMsg').textContent = res.message || 'Tersimpan.';
-          await loadRoutingNew();
-        } catch (err) {
-          $('rnStatusMsg').style.color = '#b91c1c';
-          $('rnStatusMsg').textContent = 'Error: ' + err.message;
-        } finally {
-          $('rnSaveBtn').disabled = false;
-        }
+
+        routingApi(payload)
+          .catch(function() { return api(payload); })
+          .then(function(res) {
+            if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
+            $('rnStatusMsg').style.color = '#0f766e';
+            $('rnStatusMsg').textContent = res.message || 'Tersimpan.';
+            return loadRoutingNew();
+          })
+          .catch(function(err) {
+            $('rnStatusMsg').style.color = '#b91c1c';
+            $('rnStatusMsg').textContent = 'Error: ' + (err && err.message ? err.message : String(err));
+          })
+          .finally(function() {
+            $('rnSaveBtn').disabled = false;
+          });
       };
 
       await loadRoutingNew();
