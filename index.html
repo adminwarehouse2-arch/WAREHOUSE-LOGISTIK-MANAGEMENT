@@ -98,6 +98,21 @@
     .combo-item:hover, .combo-item.active { background: #e6fffa; color: #086770; font-weight: 600; }
     .combo-empty { padding: 8px 10px; font-size: 12px; color: #64748b; }
     .routing-cond-box { border: 1px dashed #0b8793; background: #f0fdfa; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+  
+    .rn-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.5); display: none; place-items: center; padding: 16px; z-index: 60; }
+    .rn-modal-backdrop.open { display: grid; }
+    .rn-modal-card { width: 100%; max-width: 920px; background: #fff; border-radius: 10px; padding: 20px; border: 1px solid var(--border); max-height: 90vh; overflow: auto; box-shadow: 0 16px 40px rgba(15,23,42,.22); }
+    .rn-dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 8px; margin: 10px 0 12px; }
+    .rn-stat-card { border: 1px solid var(--border); background: #f8fafc; border-radius: 8px; padding: 9px 11px; cursor: pointer; text-align: left; transition: .15s; }
+    .rn-stat-card:hover { border-color: var(--teal); background: #f0fdfa; }
+    .rn-stat-card.active { border-color: var(--teal); background: #e6fffa; box-shadow: inset 0 0 0 1px var(--teal); }
+    .rn-stat-label { font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; }
+    .rn-stat-val { font-size: 19px; font-weight: 800; color: #0f172a; margin-top: 2px; }
+    .rn-reminder-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; margin-bottom: 10px; }
+    .rn-col-filter-row th { background: #f8fafc; padding: 5px 6px; }
+    .rn-col-filter { width: 100%; min-width: 95px; padding: 5px 7px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 12px; background: #fff; }
+    .rn-col-filter:focus { outline: none; border-color: var(--teal); }
+
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -155,6 +170,58 @@
         <button type="submit" id="saveModal" class="btn-pri">Simpan ke Sheet</button>
       </div>
     </form>
+  </div>
+
+
+  <div id="rnEditModal" class="rn-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="rn-modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+        <strong id="rnFormTitle" style="font-size:16px;">Form Update / Edit Baris ROUTING NEW</strong>
+        <button type="button" id="rnCloseModalBtn" class="btn-sec" style="padding:5px 10px;font-size:12px;">✕ Tutup</button>
+      </div>
+      <div id="rnStatusMsg" style="font-size:12px;font-weight:600;color:#0f766e;margin-bottom:8px;"></div>
+
+      <div class="routing-form-grid">
+        <div>
+          <label>A. Tanggal Kirim (DD/MM/YYYY)</label>
+          <input type="text" id="rnTglKirim" placeholder="21/12/2026" />
+        </div>
+        <div>
+          <label>B. Armada (MASTER MENU)</label>
+          <select id="rnArmada"><option value="">-- Pilih Armada --</option></select>
+        </div>
+        <div>
+          <label>C. Customer (Name - MASTER CUSTOMER)</label>
+          <div class="combo-wrap">
+            <input type="text" id="rnCustomer" autocomplete="off" placeholder="Ketik AEON untuk memfilter..." />
+            <div id="rnCustomerList" class="combo-list" role="listbox"></div>
+          </div>
+        </div>
+        <div>
+          <label>D. Transaction Number</label>
+          <input type="text" id="rnTrx" data-display-only="true" readonly style="background:#f1f5f9" />
+        </div>
+        <div>
+          <label>E. Destination (Name Cabang)</label>
+          <input type="text" id="rnDestination" data-display-only="true" readonly disabled style="background:#f1f5f9;color:#475569;cursor:not-allowed" />
+        </div>
+        <div>
+          <label>F. PT</label>
+          <input type="text" id="rnPt" data-display-only="true" readonly style="background:#f1f5f9" />
+        </div>
+        <div>
+          <label>G. STATUS (MASTER STATUS)</label>
+          <select id="rnStatus"></select>
+        </div>
+      </div>
+
+      <div id="rnConditionalFields" class="routing-cond-box" style="display:none;"></div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <button type="button" id="rnResetBtn" class="btn-sec">Reset Form</button>
+        <button type="button" id="rnSaveBtn" class="btn-pri">Simpan Perubahan ke ROUTING NEW</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1076,66 +1143,21 @@
           <div>
             <h3 style="margin:0">Routing — ROUTING NEW</h3>
             <div style="font-size:12px;color:#64748b;margin-top:2px;">
-              Sheet: <b>PENDING TRANSACTION REPORT</b> (A–M) · Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer: <b>Searchable Name (MASTER CUSTOMER)</b> · D, E, F: <b>Tampilan saja (tidak dikirim ke Sheet)</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
+              Sheet: <b>PENDING TRANSACTION REPORT</b> (A–M) · Klik <b>Edit</b> untuk buka popup · D, E, F: <b>Tampilan saja (tidak dikirim ke Sheet)</b> · Partial: <b>DD/MMM/YYYY</b>
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <span class="badge" id="rnBadge">Memuat...</span>
+            <button type="button" id="rnClearFilterBtn" class="pager-btn">Reset Filter</button>
             <button type="button" id="rnReloadBtn" class="pager-btn">Muat Ulang</button>
           </div>
         </div>
-        <div id="rnSummaryBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
 
-        <div class="tarikan-box" id="rnEditorBox">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-            <strong id="rnFormTitle">Form Update / Edit Baris ROUTING NEW</strong>
-            <span id="rnStatusMsg" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
-          </div>
+        <div id="rnReminderBar" class="rn-reminder-bar">Memuat reminder status...</div>
+        <div id="rnSummaryBar" class="rn-dash-grid"></div>
 
-          <div class="routing-form-grid">
-            <div>
-              <label>A. Tanggal Kirim (DD/MM/YYYY)</label>
-              <input type="text" id="rnTglKirim" placeholder="21/12/2026" />
-            </div>
-            <div>
-              <label>B. Armada (MASTER MENU)</label>
-              <select id="rnArmada"><option value="">-- Pilih Armada --</option></select>
-            </div>
-            <div>
-              <label>C. Customer (Name - MASTER CUSTOMER)</label>
-              <div class="combo-wrap">
-                <input type="text" id="rnCustomer" autocomplete="off" placeholder="Ketik AEON untuk memfilter..." />
-                <div id="rnCustomerList" class="combo-list" role="listbox"></div>
-              </div>
-            </div>
-            <div>
-              <label>D. Transaction Number</label>
-              <input type="text" id="rnTrx" data-display-only="true" readonly style="background:#f1f5f9" />
-            </div>
-            <div>
-              <label>E. Destination (Name Cabang)</label>
-              <input type="text" id="rnDestination" data-display-only="true" readonly disabled style="background:#f1f5f9;color:#475569;cursor:not-allowed" />
-            </div>
-            <div>
-              <label>F. PT</label>
-              <input type="text" id="rnPt" data-display-only="true" readonly style="background:#f1f5f9" />
-            </div>
-            <div>
-              <label>G. STATUS (MASTER STATUS)</label>
-              <select id="rnStatus"></select>
-            </div>
-          </div>
-
-          <div id="rnConditionalFields" class="routing-cond-box" style="display:none;"></div>
-
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="rnSaveBtn" class="pill-btn" style="background:var(--green);margin-left:0">Simpan Perubahan ke ROUTING NEW</button>
-            <button type="button" id="rnResetBtn" class="pill-btn" style="background:#64748b;margin-left:0">Reset Form</button>
-          </div>
-        </div>
-
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;">
-          <input id="rnSearch" class="search-input" placeholder="Cari Transaction Number, Customer, Destination, Status..." />
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px;">
+          <input id="rnSearch" class="search-input" placeholder="Cari cepat semua kolom (contoh: 21/12/2026 MIJI IKEA)..." />
           <div class="pager-group">
             <button type="button" class="pager-btn" id="rnPanLeft">← Geser Kiri</button>
             <button type="button" class="pager-btn" id="rnPanRight">Geser Kanan →</button>
@@ -1143,15 +1165,37 @@
         </div>
 
         <div class="tarikan-scroll" id="rnScrollBox" style="margin-top:8px;">
-          <table><thead><tr id="rnThead"></tr></thead><tbody id="rnTbody"></tbody></table>
+          <table>
+            <thead>
+              <tr id="rnThead"></tr>
+              <tr id="rnFilterRow" class="rn-col-filter-row"></tr>
+            </thead>
+            <tbody id="rnTbody"></tbody>
+          </table>
         </div>
         <div class="tarikan-pager" id="rnPager"></div>
       `;
 
       let meta = { headers: [], rows: [], armadaList: [], statusList: [], customers: [] };
       let selectedRowIndex = null;
+      let activeStatusFilter = 'ALL';
+      let colFilters = {};
       let currentPage = 1;
       const RN_PAGE_SIZE = 30;
+
+      const defaultHeaders = [
+        'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
+        'STATUS','Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
+      ];
+
+      function openRnModal() {
+        const m = $('rnEditModal');
+        if (m) m.classList.add('open');
+      }
+      function closeRnModal() {
+        const m = $('rnEditModal');
+        if (m) m.classList.remove('open');
+      }
 
       function setRnStatus(msg, color) {
         const el = $('rnStatusMsg');
@@ -1237,7 +1281,6 @@
         const destInput = $('rnDestination');
         if (!custInput || !destInput) return;
         customerComboOptions = buildCustomerComboOptions(selectedNameOrEsb, selectedDest);
-
         let chosen = '';
         const raw = String(selectedNameOrEsb || '').trim();
         if (raw) {
@@ -1245,7 +1288,6 @@
           chosen = exact ? exact.name : raw;
         }
         custInput.value = chosen;
-        // Destination (E) tetap terkunci/readonly & tidak ikut berubah oleh pilihan Customer
         destInput.value = String(selectedDest || '').trim();
         renderCustomerDropdown('', false);
       }
@@ -1282,7 +1324,7 @@
         }
       }
 
-      function fillFormFromRow(rowObj) {
+      function fillFormFromRow(rowObj, shouldOpenModal = true) {
         if (!rowObj) {
           selectedRowIndex = null;
           if ($('rnFormTitle')) $('rnFormTitle').textContent = 'Form Update / Edit Baris ROUTING NEW';
@@ -1293,6 +1335,7 @@
           if ($('rnPt')) $('rnPt').value = '';
           if ($('rnStatus')) $('rnStatus').value = (meta.statusList && meta.statusList[0]) || 'NEW';
           renderConditionalStatusInputs($('rnStatus') ? $('rnStatus').value : 'NEW', []);
+          setRnStatus('');
           return;
         }
         selectedRowIndex = Number(rowObj.rowIndex);
@@ -1307,20 +1350,113 @@
         const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : '');
         if ($('rnStatus')) $('rnStatus').value = st;
         renderConditionalStatusInputs(st, v);
+        setRnStatus('D, E, F hanya tampilan (tidak ikut tersimpan ke Sheet).', '#0f766e');
+        if (shouldOpenModal) openRnModal();
+      }
+
+      function getEffectiveStatus(v) {
+        const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
+        return String(v[6] || '').trim() || (hasDEF ? 'NEW' : 'KOSONG');
+      }
+
+      function renderDashboardAndReminder() {
+        const rows = meta.rows || [];
+        const counts = {};
+        rows.forEach(r => {
+          const st = getEffectiveStatus(r.values || []);
+          counts[st] = (counts[st] || 0) + 1;
+        });
+
+        const orderedKeys = ['NEW', 'PROSES', 'PARTIAL PENGIRIMAN', 'TIDAK TERKIRIM', 'TERKIRIM', 'CLOSED'];
+        const extraKeys = Object.keys(counts).filter(k => !orderedKeys.includes(k));
+        const allKeys = orderedKeys.concat(extraKeys).filter(k => counts[k] || ['NEW', 'PROSES', 'TERKIRIM', 'CLOSED'].includes(k));
+
+        const newCnt = counts['NEW'] || 0;
+        const prosesCnt = counts['PROSES'] || 0;
+        const partialCnt = counts['PARTIAL PENGIRIMAN'] || 0;
+        const tdkKirimCnt = counts['TIDAK TERKIRIM'] || 0;
+
+        if ($('rnReminderBar')) {
+          $('rnReminderBar').innerHTML = `
+            <span>⏰ Reminder Routing:</span>
+            <span><b>${newCnt}</b> NEW perlu dijadwalkan</span>
+            <span>·</span>
+            <span><b>${prosesCnt}</b> PROSES sedang jalan</span>
+            <span>·</span>
+            <span><b>${partialCnt}</b> PARTIAL</span>
+            <span>·</span>
+            <span><b>${tdkKirimCnt}</b> TIDAK TERKIRIM</span>
+          `;
+        }
+
+        if ($('rnSummaryBar')) {
+          const cards = [
+            `<button type="button" class="rn-stat-card ${activeStatusFilter === 'ALL' ? 'active' : ''}" data-st="ALL">
+              <div class="rn-stat-label">Semua Data</div>
+              <div class="rn-stat-val">${rows.length}</div>
+            </button>`
+          ].concat(allKeys.map(k => `
+            <button type="button" class="rn-stat-card ${activeStatusFilter === k ? 'active' : ''}" data-st="${escapeHtml(k)}">
+              <div class="rn-stat-label">${escapeHtml(k)}</div>
+              <div class="rn-stat-val">${counts[k] || 0}</div>
+            </button>
+          `));
+          $('rnSummaryBar').innerHTML = cards.join('');
+          document.querySelectorAll('#rnSummaryBar .rn-stat-card').forEach(btn => {
+            btn.onclick = () => {
+              activeStatusFilter = btn.dataset.st || 'ALL';
+              currentPage = 1;
+              renderDashboardAndReminder();
+              renderRowsTable();
+            };
+          });
+        }
+      }
+
+      function renderFilterInputs(headers) {
+        const filterRow = $('rnFilterRow');
+        if (!filterRow) return;
+        filterRow.innerHTML = '<th>Filter</th>' + headers.map((h, i) => {
+          const val = colFilters[i] || '';
+          return `<th><input type="text" class="rn-col-filter" data-col="${i}" value="${escapeHtml(val)}" placeholder="Filter ${escapeHtml(h)}..." /></th>`;
+        }).join('');
+
+        filterRow.querySelectorAll('.rn-col-filter').forEach(inp => {
+          inp.oninput = () => {
+            const cIdx = Number(inp.dataset.col);
+            colFilters[cIdx] = inp.value;
+            currentPage = 1;
+            renderRowsTable();
+          };
+        });
       }
 
       function renderRowsTable() {
-        const q = ($('rnSearch') ? $('rnSearch').value : '').toLowerCase().trim();
-        const filtered = (meta.rows || []).filter(r => {
-          if (!q) return true;
-          return (r.values || []).some(c => String(c ?? '').toLowerCase().includes(q));
-        });
-
-        const headers = meta.headers && meta.headers.length ? meta.headers : [
-          'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
-          'STATUS','Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
-        ];
+        const headers = meta.headers && meta.headers.length ? meta.headers : defaultHeaders;
         if ($('rnThead')) $('rnThead').innerHTML = '<th>Aksi</th>' + headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+        if (!$('rnFilterRow') || !$('rnFilterRow').children.length) renderFilterInputs(headers);
+
+        const qGlobal = ($('rnSearch') ? $('rnSearch').value : '').toLowerCase().trim();
+        const globalTokens = qGlobal ? qGlobal.split(/\s+/).filter(Boolean) : [];
+
+        const filtered = (meta.rows || []).filter(r => {
+          const v = r.values || [];
+          const effStatus = getEffectiveStatus(v);
+          if (activeStatusFilter !== 'ALL' && effStatus !== activeStatusFilter) return false;
+
+          for (let i = 0; i < headers.length; i++) {
+            const fVal = String(colFilters[i] || '').trim().toLowerCase();
+            if (!fVal) continue;
+            const cellVal = i === 6 ? effStatus : String(v[i] ?? '');
+            if (!cellVal.toLowerCase().includes(fVal)) return false;
+          }
+
+          if (globalTokens.length) {
+            const rowText = headers.map((_, i) => i === 6 ? effStatus : String(v[i] ?? '')).join(' ').toLowerCase();
+            if (!globalTokens.every(tok => rowText.includes(tok))) return false;
+          }
+          return true;
+        });
 
         const totalPages = Math.max(1, Math.ceil(filtered.length / RN_PAGE_SIZE));
         if (currentPage > totalPages) currentPage = totalPages;
@@ -1330,20 +1466,18 @@
         if ($('rnTbody')) {
           $('rnTbody').innerHTML = slice.map(r => {
             const v = r.values || [];
-            const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
-            const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : '');
+            const st = getEffectiveStatus(v);
             const cells = headers.map((_, i) => i === 6 ? `<td>${escapeHtml(st)}</td>` : `<td>${escapeHtml(v[i] ?? '')}</td>`).join('');
             const activeCls = selectedRowIndex === Number(r.rowIndex) ? 'style="background:#ecfeff"' : '';
             return `<tr ${activeCls}><td><button type="button" class="act-btn edit-btn rn-edit-btn" data-row="${r.rowIndex}">Edit</button></td>${cells}</tr>`;
-          }).join('') || `<tr><td colspan="${headers.length + 1}">Tidak ada data.</td></tr>`;
+          }).join('') || `<tr><td colspan="${headers.length + 1}">Tidak ada data sesuai filter.</td></tr>`;
         }
 
         document.querySelectorAll('.rn-edit-btn').forEach(btn => {
           btn.onclick = () => {
             const idx = Number(btn.dataset.row);
             const found = (meta.rows || []).find(x => Number(x.rowIndex) === idx);
-            fillFormFromRow(found);
-            if ($('rnEditorBox')) $('rnEditorBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            fillFormFromRow(found, true);
           };
         });
 
@@ -1358,7 +1492,7 @@
 
         if ($('rnPager')) {
           $('rnPager').innerHTML = `
-            <div style="font-size:12px;color:#475569">Baris ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + slice.length)} dari ${filtered.length}</div>
+            <div style="font-size:12px;color:#475569">Baris ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + slice.length)} dari ${filtered.length} (Filter: <b>${escapeHtml(activeStatusFilter)}</b>)</div>
             <div class="pager-group">
               <button type="button" class="pager-btn" id="rnPrev" ${currentPage <= 1 ? 'disabled' : ''}>‹ Prev</button>
               ${pages.join('')}
@@ -1394,30 +1528,15 @@
         if (!res || !res.ok) {
           if ($('rnBadge')) $('rnBadge').textContent = 'Error API';
           setRnStatus((res && res.message) ? res.message : (lastErr || 'Gagal memuat ROUTING NEW.'), '#b91c1c');
-          if (!meta.headers || !meta.headers.length) {
-            meta.headers = [
-              'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
-              'STATUS','Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
-            ];
-          }
+          if (!meta.headers || !meta.headers.length) meta.headers = defaultHeaders.slice();
+          renderDashboardAndReminder();
+          renderFilterInputs(meta.headers);
           renderRowsTable();
           return;
         }
         meta = res.meta || meta;
         if ($('rnBadge')) $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || 0} Baris`;
         if ($('rnReloadBtn')) $('rnReloadBtn').onclick = () => loadRoutingNew();
-        const counts = {};
-        (meta.rows || []).forEach(r => {
-          const v = r.values || [];
-          const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
-          const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : 'KOSONG');
-          counts[st] = (counts[st] || 0) + 1;
-        });
-        if ($('rnSummaryBar')) {
-          $('rnSummaryBar').innerHTML = Object.entries(counts)
-            .map(([k, n]) => `<span class="badge" style="background:#f1f5f9;color:#0f172a;border-color:#cbd5e1">${escapeHtml(k)}: ${n}</span>`)
-            .join('');
-        }
 
         if ($('rnArmada')) {
           $('rnArmada').innerHTML = '<option value="">-- Pilih Armada --</option>' +
@@ -1429,11 +1548,20 @@
         }
 
         populateCustomerSelect('', '');
+        renderDashboardAndReminder();
+        renderFilterInputs(meta.headers && meta.headers.length ? meta.headers : defaultHeaders);
         renderRowsTable();
         if (selectedRowIndex) {
           const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
-          if (found) fillFormFromRow(found);
+          if (found) fillFormFromRow(found, false);
         }
+      }
+
+      if ($('rnCloseModalBtn')) $('rnCloseModalBtn').onclick = closeRnModal;
+      if ($('rnEditModal')) {
+        $('rnEditModal').onclick = (e) => {
+          if (e.target === $('rnEditModal')) closeRnModal();
+        };
       }
 
       if ($('rnCustomer')) {
@@ -1447,13 +1575,26 @@
         };
       }
 
-      $('rnStatus').onchange = () => {
-        const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
-        renderConditionalStatusInputs($('rnStatus').value, found ? found.values : []);
-      };
+      if ($('rnStatus')) {
+        $('rnStatus').onchange = () => {
+          const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
+          renderConditionalStatusInputs($('rnStatus').value, found ? found.values : []);
+        };
+      }
 
-      $('rnResetBtn').onclick = () => fillFormFromRow(null);
-      $('rnSearch').oninput = () => { currentPage = 1; renderRowsTable(); };
+      if ($('rnResetBtn')) $('rnResetBtn').onclick = () => fillFormFromRow(null, false);
+      if ($('rnClearFilterBtn')) {
+        $('rnClearFilterBtn').onclick = () => {
+          activeStatusFilter = 'ALL';
+          colFilters = {};
+          if ($('rnSearch')) $('rnSearch').value = '';
+          currentPage = 1;
+          renderDashboardAndReminder();
+          renderFilterInputs(meta.headers && meta.headers.length ? meta.headers : defaultHeaders);
+          renderRowsTable();
+        };
+      }
+      if ($('rnSearch')) $('rnSearch').oninput = () => { currentPage = 1; renderRowsTable(); };
 
       if ($('rnPanLeft')) {
         $('rnPanLeft').onclick = () => {
@@ -1477,7 +1618,6 @@
           const statusVal = ($('rnStatus') && $('rnStatus').value) || 'NEW';
           const foundOrig = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
           const origVals = (foundOrig && Array.isArray(foundOrig.values)) ? foundOrig.values : [];
-          // D (idx 3), E (idx 4), F (idx 5) hanya ditampilkan (display-only) dan tidak dikirim/ditimpa ke sheet
           const rowValues = [
             formatDDMMYYYY($('rnTglKirim') ? $('rnTglKirim').value : ''),
             $('rnArmada') ? $('rnArmada').value : '',
@@ -1518,6 +1658,7 @@
             .then(function(res) {
               if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
               setRnStatus(res.message || 'Tersimpan.', '#0f766e');
+              closeRnModal();
               return loadRoutingNew();
             })
             .catch(function(err) {
