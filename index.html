@@ -1070,7 +1070,7 @@
           <div>
             <h3 style="margin:0">Routing — ROUTING NEW</h3>
             <div style="font-size:12px;color:#64748b;margin-top:2px;">
-              Sheet: <b>PENDING TRANSACTION REPORT</b> (A–M) · Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer/Destination: <b>MASTER CUSTOMER</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
+              Sheet: <b>PENDING TRANSACTION REPORT</b> (A–M) · Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer: <b>Name (MASTER CUSTOMER)</b> · Destination: <b>Read-only</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -1096,7 +1096,7 @@
               <select id="rnArmada"><option value="">-- Pilih Armada --</option></select>
             </div>
             <div>
-              <label>C. Customer (MASTER CUSTOMER - ESB)</label>
+              <label>C. Customer (Name - MASTER CUSTOMER)</label>
               <select id="rnCustomer"><option value="">-- Pilih Customer --</option></select>
             </div>
             <div>
@@ -1105,7 +1105,7 @@
             </div>
             <div>
               <label>E. Destination (Name Cabang)</label>
-              <select id="rnDestination"><option value="">-- Pilih Destination --</option></select>
+              <input type="text" id="rnDestination" readonly disabled style="background:#f1f5f9;color:#475569;cursor:not-allowed" />
             </div>
             <div>
               <label>F. PT</label>
@@ -1151,27 +1151,65 @@
         el.textContent = msg;
       }
 
-      function populateCustomerSelect(selectedEsb, selectedDest) {
-        const custSel = $('rnCustomer');
-        const destSel = $('rnDestination');
-        if (!custSel || !destSel) return;
+      function getCustomerOptions() {
         const customers = meta.customers || [];
+        const list = [];
+        const seen = new Set();
+        customers.forEach(c => {
+          const esb = String((c && c.esb) || '').trim();
+          const branches = Array.isArray(c && c.branches) ? c.branches : [];
+          if (branches.length) {
+            branches.forEach(b => {
+              const name = String(b || '').trim();
+              if (!name) return;
+              const key = name.toLowerCase();
+              if (seen.has(key)) return;
+              seen.add(key);
+              list.push({ name, dest: name, esb });
+            });
+          } else if (esb) {
+            const key = esb.toLowerCase();
+            if (!seen.has(key)) {
+              seen.add(key);
+              list.push({ name: esb, dest: esb, esb });
+            }
+          }
+        });
+        list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+        return list;
+      }
+
+      function populateCustomerSelect(selectedNameOrEsb, selectedDest) {
+        const custSel = $('rnCustomer');
+        const destInput = $('rnDestination');
+        if (!custSel || !destInput) return;
+        const optionsList = getCustomerOptions();
+        const namesSet = new Set(optionsList.map(o => o.name.toLowerCase()));
+
+        const extra = [];
+        const candidate = String(selectedNameOrEsb || selectedDest || '').trim();
+        if (candidate && !namesSet.has(candidate.toLowerCase())) {
+          extra.push({ name: candidate, dest: String(selectedDest || candidate).trim(), esb: '' });
+        }
+        const merged = extra.concat(optionsList);
+
         custSel.innerHTML = '<option value="">-- Pilih Customer --</option>' +
-          customers.map(c => `<option value="${escapeHtml(c.esb)}">${escapeHtml(c.esb)}</option>`).join('');
+          merged.map(o => `<option value="${escapeHtml(o.name)}" data-dest="${escapeHtml(o.dest)}">${escapeHtml(o.name)}</option>`).join('');
 
-        const matchByDest = !selectedEsb && selectedDest
-          ? customers.find(c => (c.branches || []).some(b => String(b).toLowerCase() === String(selectedDest).toLowerCase()))
-          : null;
-        const effectiveEsb = selectedEsb || (matchByDest ? matchByDest.esb : '');
-        if (effectiveEsb) custSel.value = effectiveEsb;
+        let chosen = '';
+        if (selectedNameOrEsb) {
+          const exact = merged.find(o => o.name.toLowerCase() === String(selectedNameOrEsb).trim().toLowerCase());
+          if (exact) chosen = exact.name;
+        }
+        if (!chosen && selectedDest) {
+          const byDest = merged.find(o => o.dest.toLowerCase() === String(selectedDest).trim().toLowerCase() || o.name.toLowerCase() === String(selectedDest).trim().toLowerCase());
+          if (byDest) chosen = byDest.name;
+        }
+        if (!chosen && candidate) chosen = candidate;
 
-        const found = customers.find(c => String(c.esb).toLowerCase() === String(custSel.value).toLowerCase());
-        const branches = found ? found.branches : [];
-        const options = new Set(branches);
-        if (selectedDest) options.add(selectedDest);
-        destSel.innerHTML = '<option value="">-- Pilih Destination --</option>' +
-          Array.from(options).map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
-        if (selectedDest) destSel.value = selectedDest;
+        custSel.value = chosen;
+        const selectedOpt = custSel.options[custSel.selectedIndex];
+        destInput.value = (selectedOpt && selectedOpt.dataset.dest) || String(selectedDest || chosen || '').trim();
       }
 
       function renderConditionalStatusInputs(statusVal, vals = []) {
@@ -1224,7 +1262,7 @@
         if ($('rnFormTitle')) $('rnFormTitle').textContent = `Edit Baris #${selectedRowIndex} — ${v[3] || ''}`;
         if ($('rnTglKirim')) $('rnTglKirim').value = formatDDMMYYYY(v[0] || '');
         if ($('rnArmada')) $('rnArmada').value = String(v[1] || '').trim();
-        populateCustomerSelect(String(v[2] || '').trim(), String(v[4] || '').trim());
+        populateCustomerSelect(String(v[2] || v[4] || '').trim(), String(v[4] || '').trim());
         if ($('rnTrx')) $('rnTrx').value = String(v[3] || '').trim();
         if ($('rnPt')) $('rnPt').value = String(v[5] || '').trim();
         const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
@@ -1361,11 +1399,11 @@
       }
 
       $('rnCustomer').onchange = () => {
-        const esb = $('rnCustomer').value;
-        const found = (meta.customers || []).find(c => String(c.esb).toLowerCase() === String(esb).toLowerCase());
-        const branches = found ? found.branches : [];
-        $('rnDestination').innerHTML = '<option value="">-- Pilih Destination --</option>' +
-          branches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+        const custSel = $('rnCustomer');
+        const destInput = $('rnDestination');
+        if (!custSel || !destInput) return;
+        const opt = custSel.options[custSel.selectedIndex];
+        destInput.value = (opt && opt.dataset.dest) || custSel.value || '';
       };
 
       $('rnStatus').onchange = () => {
