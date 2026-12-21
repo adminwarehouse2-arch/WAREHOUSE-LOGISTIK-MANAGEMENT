@@ -721,6 +721,7 @@
               $('editForm').onsubmit = prevSubmit;
               await refreshTarikanMeta();
               renderTable();
+              $('tarikanStatus').style.color = '#0f766e';
               $('tarikanStatus').textContent = 'Baris #' + rowIndex + ' diperbarui di ' + activeSheetName + '.';
             } catch (err) {
               $('modalErr').textContent = err.message || 'Gagal menyimpan.';
@@ -770,30 +771,39 @@
     }
 
     async function refreshTarikanMeta() {
-      const metaRes = await tarikanApi({
-        action: 'upload_meta',
-        token: state.token,
-        reportType,
-        preferredSheet: primarySheetName,
-        fallbackSheet: fallbackSheetName
-      });
-      const meta = (metaRes && metaRes.ok && metaRes.meta) ? metaRes.meta : {};
-      const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
-      if (meta.sheetName) activeSheetName = meta.sheetName;
-      if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
-      if (Array.isArray(meta.previewRows)) existingRows = meta.previewRows;
-      $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
-        ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
-      $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? existingRows.length} Baris`;
+      try {
+        const metaRes = await tarikanApi({
+          action: 'upload_meta',
+          token: state.token,
+          reportType,
+          preferredSheet: primarySheetName,
+          fallbackSheet: fallbackSheetName
+        });
+        if (!metaRes || !metaRes.ok) {
+          const msg = (metaRes && metaRes.message) || 'Respon upload_meta kosong/gagal.';
+          $('tarikanBadge').textContent = 'Error API';
+          $('tarikanStatus').style.color = '#b91c1c';
+          $('tarikanStatus').textContent = 'Tarikan: ' + msg;
+          return;
+        }
+        const meta = metaRes.meta || {};
+        const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
+        if (meta.sheetName) activeSheetName = meta.sheetName;
+        if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
+        if (Array.isArray(meta.previewRows)) existingRows = meta.previewRows;
+        $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
+          ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
+        $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? existingRows.length} Baris`;
+        $('tarikanStatus').style.color = '#0f766e';
+        $('tarikanStatus').textContent = '';
+      } catch (err) {
+        $('tarikanBadge').textContent = 'Error Koneksi';
+        $('tarikanStatus').style.color = '#b91c1c';
+        $('tarikanStatus').textContent = 'Tarikan: ' + (err && err.message ? err.message : 'Gagal memuat metadata.');
+      }
     }
 
-    try {
-      await refreshTarikanMeta();
-    } catch (_) {
-      $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option><option value="OAS">OAS</option><option value="HAB">HAB</option><option value="BCL">BCL</option><option value="IHS">IHS</option><option value="HBS">HBS</option>';
-      $('tarikanBadge').textContent = activeSheetName;
-    }
-
+    await refreshTarikanMeta();
     renderTable();
     $('tarikanPt').onchange = renderTable;
 
@@ -809,6 +819,7 @@
       const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty') || firstStr.includes('subtotal'))
         ? matrix.slice(1) : matrix;
       uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+      $('tarikanStatus').style.color = '#0f766e';
       $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
       renderTable();
     };
@@ -823,6 +834,7 @@
       try {
         for (let i = 0; i < uploadedRows.length; i += chunkSize) {
           const chunk = uploadedRows.slice(i, i + chunkSize);
+          $('tarikanStatus').style.color = '#0f766e';
           $('tarikanStatus').textContent = `Upload ${Math.min(i + chunk.length, uploadedRows.length)} / ${uploadedRows.length} baris...`;
           const res = await sendTarikanChunk({
             action: 'import_report',
@@ -836,11 +848,13 @@
           if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
           total += Number(res.inserted || chunk.length);
         }
+        $('tarikanStatus').style.color = '#0f766e';
         $('tarikanStatus').textContent = `Selesai: ${total} baris ditambahkan ke ${activeSheetName} (PT: ${ptVal}).`;
         uploadedRows = [];
         await refreshTarikanMeta();
         renderTable();
       } catch (err) {
+        $('tarikanStatus').style.color = '#b91c1c';
         $('tarikanStatus').textContent = 'Error: ' + err.message;
         btn.disabled = false;
       }
