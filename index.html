@@ -77,7 +77,7 @@
     .tarikan-grid > div { flex: 1 1 200px; }
     .tarikan-grid label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
     .tarikan-grid select, .tarikan-grid input[type="file"] { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
-  
+
     .tarikan-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; position: sticky; bottom: 0; z-index: 5; }
     .pager-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .pager-btn { border: 1px solid #cbd5e1; background: #fff; color: #1f2937; border-radius: 5px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -88,12 +88,10 @@
     .tarikan-scroll table { margin-top: 0; }
     .tarikan-scroll thead th { position: sticky; top: 0; z-index: 2; }
 
-  
     .routing-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-bottom: 12px; }
     .routing-form-grid label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
     .routing-form-grid input, .routing-form-grid select { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: #fff; }
     .routing-cond-box { border: 1px dashed #0b8793; background: #f0fdfa; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
-
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -245,7 +243,7 @@
           state.currentTable = null;
           $('pageTitle').textContent = state.activeMenu;
           renderNav();
-          window.renderPanel();
+          Promise.resolve(window.renderPanel()).catch(e => console.error(e));
         };
       });
 
@@ -266,7 +264,7 @@
           state.currentTable = null;
           $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
-          if (typeof window.renderPanel === "function") { await window.renderPanel(); } else { renderPanel(); }
+          if (typeof window.renderPanel === 'function') { await window.renderPanel(); } else { renderPanel(); }
         };
       });
     }
@@ -331,13 +329,8 @@
       }
     }
 
-    async function api(params) {
-      return callEndpoint(API_URL, params);
-    }
-
-    async function tarikanApi(params) {
-      return callEndpoint(getTarikanEndpoint(), params);
-    }
+    async function api(params) { return callEndpoint(API_URL, params); }
+    async function tarikanApi(params) { return callEndpoint(getTarikanEndpoint(), params); }
 
     async function loadMasters(silent = false) {
       if (!state.token) return;
@@ -348,16 +341,55 @@
         const sig = JSON.stringify({ nextMasters, nextMenus });
         state.masters = nextMasters;
         state.menus = nextMenus;
-        $('syncStatus').textContent = 'Sync: ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        if ($('syncStatus')) {
+          $('syncStatus').textContent = 'Sync: ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
         renderNav();
         if (state.activeMenu === 'Master' && !state.currentSheet && (!silent || sig !== state.lastSignature)) {
           state.lastSignature = sig;
-          window.renderPanel();
+          Promise.resolve(window.renderPanel()).catch(e => console.error(e));
         }
       }
     }
 
-    function openEditModal(sheetName, headers, rowIndex = null, values = []) {
+    function getDefaultModalSubmitHandler() {
+      return async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const sheetName = form.dataset.sheet;
+        const rowIndex = form.dataset.rowIndex ? Number(form.dataset.rowIndex) : null;
+        const colCount = Number(form.dataset.colCount || 0);
+        const rowValues = [];
+        for (let i = 0; i < colCount; i++) {
+          const input = form.querySelector(`[name="col_${i}"]`);
+          rowValues.push(input ? input.value : '');
+        }
+
+        $('saveModal').disabled = true;
+        $('modalErr').textContent = 'Menyimpan ke Google Sheet...';
+        try {
+          const res = await api({
+            action: 'upsert',
+            token: state.token,
+            name: sheetName,
+            rowIndex: rowIndex ?? '',
+            row: JSON.stringify(rowValues)
+          });
+          if (!res || !res.ok) {
+            $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan data.';
+            return;
+          }
+          $('editModal').classList.remove('open');
+          await openMasterSheet(sheetName, false, res.message || 'Tersimpan');
+        } catch (err) {
+          $('modalErr').textContent = err.message || 'Gagal menyimpan.';
+        } finally {
+          $('saveModal').disabled = false;
+        }
+      };
+    }
+
+    function openEditModal(sheetName, headers, rowIndex = null, values = [], customSubmit = null) {
       const isEdit = rowIndex !== null;
       $('modalTitle').textContent = isEdit ? `Edit Baris #${rowIndex} — ${sheetName}` : `Tambah Data — ${sheetName}`;
       $('modalErr').textContent = '';
@@ -368,48 +400,19 @@
         </div>
       `).join('');
 
-      $('editForm').dataset.sheet = sheetName;
-      $('editForm').dataset.rowIndex = isEdit ? String(rowIndex) : '';
-      $('editForm').dataset.colCount = String(headers.length);
+      const form = $('editForm');
+      form.dataset.sheet = sheetName;
+      form.dataset.rowIndex = isEdit ? String(rowIndex) : '';
+      form.dataset.colCount = String(headers.length);
+      form.onsubmit = customSubmit || getDefaultModalSubmitHandler();
       $('editModal').classList.add('open');
     }
 
-    $('cancelModal').onclick = () => $('editModal').classList.remove('open');
-
-    $('editForm').onsubmit = async (e) => {
-      e.preventDefault();
-      const form = e.currentTarget;
-      const sheetName = form.dataset.sheet;
-      const rowIndex = form.dataset.rowIndex ? Number(form.dataset.rowIndex) : null;
-      const colCount = Number(form.dataset.colCount || 0);
-      const rowValues = [];
-      for (let i = 0; i < colCount; i++) {
-        const input = form.querySelector(`[name="col_${i}"]`);
-        rowValues.push(input ? input.value : '');
-      }
-
-      $('saveModal').disabled = true;
-      $('modalErr').textContent = 'Menyimpan ke Google Sheet...';
-      try {
-        const res = await api({
-          action: 'upsert',
-          token: state.token,
-          name: sheetName,
-          rowIndex: rowIndex ?? '',
-          row: JSON.stringify(rowValues)
-        });
-        if (!res || !res.ok) {
-          $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan data.';
-          return;
-        }
-        $('editModal').classList.remove('open');
-        await openMasterSheet(sheetName, false, res.message || 'Tersimpan');
-      } catch (err) {
-        $('modalErr').textContent = err.message || 'Gagal menyimpan.';
-      } finally {
-        $('saveModal').disabled = false;
-      }
+    $('cancelModal').onclick = () => {
+      $('editForm').onsubmit = getDefaultModalSubmitHandler();
+      $('editModal').classList.remove('open');
     };
+    $('editForm').onsubmit = getDefaultModalSubmitHandler();
 
     async function deleteRow(sheetName, rowIndex) {
       if (!confirm(`Hapus baris #${rowIndex} dari ${sheetName}?`)) return;
@@ -495,7 +498,7 @@
       $('backMaster').onclick = () => {
         state.currentSheet = null;
         state.currentTable = null;
-        window.renderPanel();
+        Promise.resolve(window.renderPanel()).catch(e => console.error(e));
       };
       $('addRowBtn').onclick = () => openEditModal(name, headers, null, []);
       $('tableSearch').oninput = (e) => {
@@ -607,10 +610,9 @@
     }
   </script>
 
-  
   <script>
   (function() {
-const PENDING_HEADERS = [
+    const PENDING_HEADERS = [
       'Transaction Number','Transaction Date','Required Date','Transaction Type',
       'Origin Code','Origin','Destination Code','Destination','Product Name',
       'Product Code','Unit','Qty','Delivered Qty','Outstanding Qty','PT'
@@ -627,7 +629,6 @@ const PENDING_HEADERS = [
       if (val === null || val === undefined) return '';
       const s = String(val).trim();
       if (!s) return '';
-      // Format ISO timestamp dari Sheets seperti 2026-11-30T17:00:00.000Z
       const isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/i);
       if (isoMatch) {
         const d = new Date(s);
@@ -700,7 +701,6 @@ const PENDING_HEADERS = [
 
     async function renderTarikanPanel() {
       const reportType = getTarikanReportType();
-
       const isSales = reportType === 'sales';
       const primarySheetName = isSales ? 'PRODUK SALES REKAPITULATION REPORT' : 'PENDING TRANSACTION REPORT';
       const fallbackSheetName = isSales ? 'TARIKAN DATA' : 'TARIKAN DATA TRANSAKSI';
@@ -758,9 +758,7 @@ const PENDING_HEADERS = [
             const rowIndex = Number(btn.dataset.row);
             const found = allRows.find(r => Number(r.rowIndex) === rowIndex);
             const vals = found ? (Array.isArray(found.values) ? found.values : found) : [];
-            openEditModal(activeSheetName, headers, rowIndex, vals.map(formatDisplayCell));
-            const prevSubmit = $('editForm').onsubmit;
-            $('editForm').onsubmit = async (e) => {
+            openEditModal(activeSheetName, headers, rowIndex, vals.map(formatDisplayCell), async (e) => {
               e.preventDefault();
               const form = e.currentTarget;
               const colCount = Number(form.dataset.colCount || headers.length);
@@ -782,17 +780,19 @@ const PENDING_HEADERS = [
                 });
                 if (!res || !res.ok) { $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.'; return; }
                 $('editModal').classList.remove('open');
-                $('editForm').onsubmit = prevSubmit;
+                $('editForm').onsubmit = getDefaultModalSubmitHandler();
                 await refreshTarikanMeta();
                 renderTable();
-                $('tarikanStatus').style.color = '#0f766e';
-                $('tarikanStatus').textContent = 'Baris #' + rowIndex + ' diperbarui di ' + activeSheetName + '.';
+                if ($('tarikanStatus')) {
+                  $('tarikanStatus').style.color = '#0f766e';
+                  $('tarikanStatus').textContent = 'Baris #' + rowIndex + ' diperbarui di ' + activeSheetName + '.';
+                }
               } catch (err) {
                 $('modalErr').textContent = err.message || 'Gagal menyimpan.';
               } finally {
                 $('saveModal').disabled = false;
               }
-            };
+            });
           };
         });
       }
@@ -810,7 +810,7 @@ const PENDING_HEADERS = [
       }
 
       function renderTable() {
-        const ptVal = $('tarikanPt').value;
+        const ptVal = $('tarikanPt') ? $('tarikanPt').value : '';
         const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
         const isPreview = uploadedRows.length > 0;
         const sourceRows = isPreview
@@ -885,7 +885,7 @@ const PENDING_HEADERS = [
         if (nextBtn) nextBtn.onclick = () => { if (currentPage < totalPages) { currentPage++; renderTable(); } };
 
         if (!isPreview) bindEditButtons();
-        $('tarikanUploadBtn').disabled = !(ptVal && uploadedRows.length > 0);
+        if ($('tarikanUploadBtn')) $('tarikanUploadBtn').disabled = !(ptVal && uploadedRows.length > 0);
       }
 
       async function refreshTarikanMeta() {
@@ -898,7 +898,6 @@ const PENDING_HEADERS = [
             fallbackSheet: fallbackSheetName
           });
           if (!metaRes || !metaRes.ok) {
-            // Fallback otomatis ke MASTER proxy jika token lintas deployment ditolak
             if (USE_STANDALONE_TARIKAN) {
               const fbRes = await api({
                 action: 'upload_meta',
@@ -907,16 +906,16 @@ const PENDING_HEADERS = [
                 preferredSheet: primarySheetName,
                 fallbackSheet: fallbackSheetName
               });
-              if (fbRes && fbRes.ok) {
-                metaRes = fbRes;
-              }
+              if (fbRes && fbRes.ok) metaRes = fbRes;
             }
           }
           if (!metaRes || !metaRes.ok) {
             const msg = (metaRes && metaRes.message) || 'Respon upload_meta kosong/gagal.';
-            $('tarikanBadge').textContent = 'Error API';
-            $('tarikanStatus').style.color = '#b91c1c';
-            $('tarikanStatus').textContent = 'Tarikan: ' + msg;
+            if ($('tarikanBadge')) $('tarikanBadge').textContent = 'Error API';
+            if ($('tarikanStatus')) {
+              $('tarikanStatus').style.color = '#b91c1c';
+              $('tarikanStatus').textContent = 'Tarikan: ' + msg;
+            }
             return;
           }
           const meta = metaRes.meta || {};
@@ -928,15 +927,21 @@ const PENDING_HEADERS = [
             : (Array.isArray(meta.previewRows) ? meta.previewRows : []);
           allRows = sortNewestFirst(rawRows, headers);
           currentPage = 1;
-          $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
-            ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
-          $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? allRows.length} Baris`;
-          $('tarikanStatus').style.color = '#0f766e';
-          $('tarikanStatus').textContent = '';
+          if ($('tarikanPt')) {
+            $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
+              ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
+          }
+          if ($('tarikanBadge')) $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? allRows.length} Baris`;
+          if ($('tarikanStatus')) {
+            $('tarikanStatus').style.color = '#0f766e';
+            $('tarikanStatus').textContent = '';
+          }
         } catch (err) {
-          $('tarikanBadge').textContent = 'Error Koneksi';
-          $('tarikanStatus').style.color = '#b91c1c';
-          $('tarikanStatus').textContent = 'Tarikan: ' + (err && err.message ? err.message : 'Gagal memuat metadata.');
+          if ($('tarikanBadge')) $('tarikanBadge').textContent = 'Error Koneksi';
+          if ($('tarikanStatus')) {
+            $('tarikanStatus').style.color = '#b91c1c';
+            $('tarikanStatus').textContent = 'Tarikan: ' + (err && err.message ? err.message : 'Gagal memuat metadata.');
+          }
         }
       }
 
@@ -1009,16 +1014,10 @@ const PENDING_HEADERS = [
           btn.disabled = false;
         }
       };
-    };
+    }
     window.renderTarikanPanel = renderTarikanPanel;
 
-const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-
-    function isRoutingNewMenu() {
-      const m = String(state.activeMenu || '').trim().toLowerCase();
-      const s = String(state.activeSubmenu || '').trim().toLowerCase();
-      return m === 'routing' && (s === 'routing' || s === 'routing new' || s.includes('routing new') || s === 'routing_new');
-    }
+    const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 
     function formatDDMMYYYY(raw) {
       const s = String(raw || '').trim();
@@ -1054,25 +1053,18 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
     }
 
     function isPartialStatus(statusVal) {
-      const u = normalizeStatusKey(statusVal);
-      return u.includes('PARTIAL');
+      return normalizeStatusKey(statusVal).includes('PARTIAL');
     }
 
     function isNotDeliveredStatus(statusVal) {
-      const u = normalizeStatusKey(statusVal);
-      return u.includes('TIDAK TERKIRIM');
+      return normalizeStatusKey(statusVal).includes('TIDAK TERKIRIM');
     }
 
     function isClosedStatus(statusVal) {
-      const u = normalizeStatusKey(statusVal);
-      return u.includes('CLOSED');
+      return normalizeStatusKey(statusVal).includes('CLOSED');
     }
 
     async function renderRoutingNewPanel() {
-      const m = String(state.activeMenu || '').trim().toLowerCase();
-      const s = String(state.activeSubmenu || '').trim().toLowerCase();
-      const isRn = (m === 'routing' && (s === 'routing' || s.includes('routing new') || s === 'routing_new') && !s.includes('upload'));
-
       $('panel').innerHTML = `
         <div class="meta-row">
           <div>
@@ -1152,9 +1144,17 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
       let currentPage = 1;
       const RN_PAGE_SIZE = 30;
 
+      function setRnStatus(msg, color) {
+        const el = $('rnStatusMsg');
+        if (!el) return;
+        if (color) el.style.color = color;
+        el.textContent = msg;
+      }
+
       function populateCustomerSelect(selectedEsb, selectedDest) {
         const custSel = $('rnCustomer');
         const destSel = $('rnDestination');
+        if (!custSel || !destSel) return;
         const customers = meta.customers || [];
         custSel.innerHTML = '<option value="">-- Pilih Customer --</option>' +
           customers.map(c => `<option value="${escapeHtml(c.esb)}">${escapeHtml(c.esb)}</option>`).join('');
@@ -1176,6 +1176,7 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
 
       function renderConditionalStatusInputs(statusVal, vals = []) {
         const box = $('rnConditionalFields');
+        if (!box) return;
         if (isPartialStatus(statusVal)) {
           box.style.display = 'block';
           box.innerHTML = `
@@ -1208,32 +1209,27 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
       function fillFormFromRow(rowObj) {
         if (!rowObj) {
           selectedRowIndex = null;
-          $('rnFormTitle').textContent = 'Form Update / Edit Baris ROUTING NEW';
-          $('rnTglKirim').value = '';
-          $('rnArmada').value = '';
+          if ($('rnFormTitle')) $('rnFormTitle').textContent = 'Form Update / Edit Baris ROUTING NEW';
+          if ($('rnTglKirim')) $('rnTglKirim').value = '';
+          if ($('rnArmada')) $('rnArmada').value = '';
           populateCustomerSelect('', '');
-          $('rnTrx').value = '';
-          $('rnPt').value = '';
-          $('rnStatus').value = (meta.statusList && meta.statusList[0]) || 'NEW';
-          renderConditionalStatusInputs($('rnStatus').value, []);
+          if ($('rnTrx')) $('rnTrx').value = '';
+          if ($('rnPt')) $('rnPt').value = '';
+          if ($('rnStatus')) $('rnStatus').value = (meta.statusList && meta.statusList[0]) || 'NEW';
+          renderConditionalStatusInputs($('rnStatus') ? $('rnStatus').value : 'NEW', []);
           return;
         }
         selectedRowIndex = Number(rowObj.rowIndex);
         const v = rowObj.values || [];
-        $('rnFormTitle').textContent = `Edit Baris #${selectedRowIndex} — ${v[3] || ''}`;
-        $('rnTglKirim').value = formatDDMMYYYY(v[0] || '');
-        // Pastikan DD/MM/YYYY
-        const rawTgl = String(v[0] || '').trim();
-        if (/^\d{2}\/\d{2}\/\d{4}$/.test(rawTgl)) $('rnTglKirim').value = rawTgl;
-        else if (rawTgl) $('rnTglKirim').value = formatDDMMYYYY(rawTgl);
-
-        $('rnArmada').value = String(v[1] || '').trim();
+        if ($('rnFormTitle')) $('rnFormTitle').textContent = `Edit Baris #${selectedRowIndex} — ${v[3] || ''}`;
+        if ($('rnTglKirim')) $('rnTglKirim').value = formatDDMMYYYY(v[0] || '');
+        if ($('rnArmada')) $('rnArmada').value = String(v[1] || '').trim();
         populateCustomerSelect(String(v[2] || '').trim(), String(v[4] || '').trim());
-        $('rnTrx').value = String(v[3] || '').trim();
-        $('rnPt').value = String(v[5] || '').trim();
+        if ($('rnTrx')) $('rnTrx').value = String(v[3] || '').trim();
+        if ($('rnPt')) $('rnPt').value = String(v[5] || '').trim();
         const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
         const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : '');
-        $('rnStatus').value = st;
+        if ($('rnStatus')) $('rnStatus').value = st;
         renderConditionalStatusInputs(st, v);
       }
 
@@ -1248,31 +1244,30 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
           'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
           'STATUS','Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
         ];
-        $('rnThead').innerHTML = '<th>Aksi</th>' + headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+        if ($('rnThead')) $('rnThead').innerHTML = '<th>Aksi</th>' + headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
 
         const totalPages = Math.max(1, Math.ceil(filtered.length / RN_PAGE_SIZE));
         if (currentPage > totalPages) currentPage = totalPages;
         const start = (currentPage - 1) * RN_PAGE_SIZE;
         const slice = filtered.slice(start, start + RN_PAGE_SIZE);
 
-        $('rnTbody').innerHTML = slice.map(r => {
-          const v = r.values || [];
-          const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
-          const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : '');
-          const cells = headers.map((_, i) => {
-            if (i === 6) return `<td>${escapeHtml(st)}</td>`;
-            return `<td>${escapeHtml(v[i] ?? '')}</td>`;
-          }).join('');
-          const activeCls = selectedRowIndex === Number(r.rowIndex) ? 'style="background:#ecfeff"' : '';
-          return `<tr ${activeCls}><td><button type="button" class="act-btn edit-btn rn-edit-btn" data-row="${r.rowIndex}">Edit</button></td>${cells}</tr>`;
-        }).join('') || `<tr><td colspan="${headers.length + 1}">Tidak ada data.</td></tr>`;
+        if ($('rnTbody')) {
+          $('rnTbody').innerHTML = slice.map(r => {
+            const v = r.values || [];
+            const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
+            const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : '');
+            const cells = headers.map((_, i) => i === 6 ? `<td>${escapeHtml(st)}</td>` : `<td>${escapeHtml(v[i] ?? '')}</td>`).join('');
+            const activeCls = selectedRowIndex === Number(r.rowIndex) ? 'style="background:#ecfeff"' : '';
+            return `<tr ${activeCls}><td><button type="button" class="act-btn edit-btn rn-edit-btn" data-row="${r.rowIndex}">Edit</button></td>${cells}</tr>`;
+          }).join('') || `<tr><td colspan="${headers.length + 1}">Tidak ada data.</td></tr>`;
+        }
 
         document.querySelectorAll('.rn-edit-btn').forEach(btn => {
           btn.onclick = () => {
             const idx = Number(btn.dataset.row);
             const found = (meta.rows || []).find(x => Number(x.rowIndex) === idx);
             fillFormFromRow(found);
-            $('rnEditorBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if ($('rnEditorBox')) $('rnEditorBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           };
         });
 
@@ -1285,22 +1280,25 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
           }
         }
 
-        $('rnPager').innerHTML = `
-          <div style="font-size:12px;color:#475569">Baris ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + slice.length)} dari ${filtered.length}</div>
-          <div class="pager-group">
-            <button type="button" class="pager-btn" id="rnPrev" ${currentPage <= 1 ? 'disabled' : ''}>‹ Prev</button>
-            ${pages.join('')}
-            <button type="button" class="pager-btn" id="rnNext" ${currentPage >= totalPages ? 'disabled' : ''}>Next ›</button>
-          </div>
-        `;
-        document.querySelectorAll('#rnPager [data-p]').forEach(b => {
-          b.onclick = () => { currentPage = Number(b.dataset.p); renderRowsTable(); };
-        });
-        if ($('rnPrev')) $('rnPrev').onclick = () => { currentPage--; renderRowsTable(); };
-        if ($('rnNext')) $('rnNext').onclick = () => { currentPage++; renderRowsTable(); };
+        if ($('rnPager')) {
+          $('rnPager').innerHTML = `
+            <div style="font-size:12px;color:#475569">Baris ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + slice.length)} dari ${filtered.length}</div>
+            <div class="pager-group">
+              <button type="button" class="pager-btn" id="rnPrev" ${currentPage <= 1 ? 'disabled' : ''}>‹ Prev</button>
+              ${pages.join('')}
+              <button type="button" class="pager-btn" id="rnNext" ${currentPage >= totalPages ? 'disabled' : ''}>Next ›</button>
+            </div>
+          `;
+          document.querySelectorAll('#rnPager [data-p]').forEach(b => {
+            b.onclick = () => { currentPage = Number(b.dataset.p); renderRowsTable(); };
+          });
+          if ($('rnPrev')) $('rnPrev').onclick = () => { currentPage--; renderRowsTable(); };
+          if ($('rnNext')) $('rnNext').onclick = () => { currentPage++; renderRowsTable(); };
+        }
       }
 
-      async function loadRoutingNew() { if (!$('rnBadge')) return;
+      async function loadRoutingNew() {
+        if (!$('rnBadge')) return;
         let res = null;
         let lastErr = '';
         try {
@@ -1318,9 +1316,8 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
           }
         }
         if (!res || !res.ok) {
-          $('rnBadge').textContent = 'Error API';
-          $('rnStatusMsg').style.color = '#b91c1c';
-          $('rnStatusMsg').textContent = (res && res.message) ? res.message : (lastErr || 'Gagal memuat ROUTING NEW. Cek deployment ROUTING & MASTER.');
+          if ($('rnBadge')) $('rnBadge').textContent = 'Error API';
+          setRnStatus((res && res.message) ? res.message : (lastErr || 'Gagal memuat ROUTING NEW.'), '#b91c1c');
           if (!meta.headers || !meta.headers.length) {
             meta.headers = [
               'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
@@ -1331,7 +1328,7 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
           return;
         }
         meta = res.meta || meta;
-        $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || 0} Baris`;
+        if ($('rnBadge')) $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || 0} Baris`;
         if ($('rnReloadBtn')) $('rnReloadBtn').onclick = () => loadRoutingNew();
         const counts = {};
         (meta.rows || []).forEach(r => {
@@ -1346,10 +1343,14 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
             .join('');
         }
 
-        $('rnArmada').innerHTML = '<option value="">-- Pilih Armada --</option>' +
-          (meta.armadaList || []).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
-        $('rnStatus').innerHTML = (meta.statusList || ['NEW','TERKIRIM','TIDAK TERKIRIM','PARTIAL PENGIRIMAN','CLOSED'])
-          .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+        if ($('rnArmada')) {
+          $('rnArmada').innerHTML = '<option value="">-- Pilih Armada --</option>' +
+            (meta.armadaList || []).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+        }
+        if ($('rnStatus')) {
+          $('rnStatus').innerHTML = (meta.statusList || ['NEW','TERKIRIM','TIDAK TERKIRIM','PARTIAL PENGIRIMAN','CLOSED'])
+            .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+        }
 
         populateCustomerSelect('', '');
         renderRowsTable();
@@ -1375,8 +1376,70 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
       $('rnResetBtn').onclick = () => fillFormFromRow(null);
       $('rnSearch').oninput = () => { currentPage = 1; renderRowsTable(); };
 
+      if ($('rnPanLeft')) {
+        $('rnPanLeft').onclick = () => {
+          const box = $('rnScrollBox');
+          if (box) box.scrollLeft = Math.max(0, box.scrollLeft - 360);
+        };
+      }
+      if ($('rnPanRight')) {
+        $('rnPanRight').onclick = () => {
+          const box = $('rnScrollBox');
+          if (box) box.scrollLeft = box.scrollLeft + 360;
+        };
+      }
+
+      if ($('rnSaveBtn')) {
+        $('rnSaveBtn').onclick = function() {
+          if (!selectedRowIndex) {
+            setRnStatus('Klik tombol Edit pada baris yang ingin diubah terlebih dahulu.', '#b91c1c');
+            return;
+          }
+          const statusVal = ($('rnStatus') && $('rnStatus').value) || 'NEW';
+          const rowValues = [
+            formatDDMMYYYY($('rnTglKirim') ? $('rnTglKirim').value : ''),
+            $('rnArmada') ? $('rnArmada').value : '',
+            $('rnCustomer') ? $('rnCustomer').value : '',
+            $('rnTrx') ? $('rnTrx').value : '',
+            $('rnDestination') ? $('rnDestination').value : '',
+            $('rnPt') ? $('rnPt').value : '',
+            statusVal,
+            isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart2') || {}).value || '') : '',
+            isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart3') || {}).value || '') : '',
+            isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart4') || {}).value || '') : '',
+            isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart5') || {}).value || '') : '',
+            isNotDeliveredStatus(statusVal) ? (($('rnNotedTidakKirim') || {}).value || '') : '',
+            isClosedStatus(statusVal) ? (($('rnNotedClosed') || {}).value || '') : ''
+          ];
+
+          const payload = {
+            action: 'upsert_routing_new',
+            token: state.token,
+            rowIndex: selectedRowIndex,
+            row: JSON.stringify(rowValues)
+          };
+
+          $('rnSaveBtn').disabled = true;
+          setRnStatus('Menyimpan ke ROUTING NEW...', '#0f766e');
+
+          routingApi(payload)
+            .catch(function() { return api(payload); })
+            .then(function(res) {
+              if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
+              setRnStatus(res.message || 'Tersimpan.', '#0f766e');
+              return loadRoutingNew();
+            })
+            .catch(function(err) {
+              setRnStatus('Error: ' + (err && err.message ? err.message : String(err)), '#b91c1c');
+            })
+            .finally(function() {
+              if ($('rnSaveBtn')) $('rnSaveBtn').disabled = false;
+            });
+        };
+      }
+
       await loadRoutingNew();
-    };
+    }
     window.renderRoutingNewPanel = renderRoutingNewPanel;
 
     function isRoutingNewSubmenu() {
