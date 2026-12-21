@@ -77,6 +77,17 @@
     .tarikan-grid > div { flex: 1 1 200px; }
     .tarikan-grid label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
     .tarikan-grid select, .tarikan-grid input[type="file"] { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
+  
+    .tarikan-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; position: sticky; bottom: 0; z-index: 5; }
+    .pager-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pager-btn { border: 1px solid #cbd5e1; background: #fff; color: #1f2937; border-radius: 5px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .pager-btn:hover:not(:disabled) { background: #e2e8f0; }
+    .pager-btn.active { background: var(--teal); color: #fff; border-color: var(--teal); }
+    .pager-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .tarikan-scroll { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+    .tarikan-scroll table { margin-top: 0; }
+    .tarikan-scroll thead th { position: sticky; top: 0; z-index: 2; }
+
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -585,6 +596,53 @@
       'Discount Total','VAT Total','Other Tax Total','Cost Total','Product Sales Total',
       'Status','Additional Info','PT'
     ];
+    const PAGE_SIZE = 30;
+
+    function formatDisplayCell(val) {
+      if (val === null || val === undefined) return '';
+      const s = String(val).trim();
+      if (!s) return '';
+      // Format ISO timestamp dari Sheets seperti 2026-11-30T17:00:00.000Z
+      const isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/i);
+      if (isoMatch) {
+        const d = new Date(s);
+        if (!isNaN(d.getTime())) {
+          const pad = (n) => String(n).padStart(2, '0');
+          const y = d.getFullYear();
+          const m = pad(d.getMonth() + 1);
+          const day = pad(d.getDate());
+          const hh = d.getHours();
+          const mm = d.getMinutes();
+          const ss = d.getSeconds();
+          if (hh === 0 && mm === 0 && ss === 0) return `${y}-${m}-${day}`;
+          return `${y}-${m}-${day} ${pad(hh)}:${pad(mm)}`;
+        }
+      }
+      return s;
+    }
+
+    function parseDateScore(val) {
+      const s = formatDisplayCell(val);
+      if (!s) return -Infinity;
+      const t = Date.parse(s.replace(' ', 'T'));
+      return isNaN(t) ? -Infinity : t;
+    }
+
+    function sortNewestFirst(rows, headers) {
+      const dateCols = headers
+        .map((h, idx) => ({ h: String(h).toLowerCase(), idx }))
+        .filter(x => x.h.includes('date') || x.h.includes('tanggal'));
+      return rows.slice().sort((a, b) => {
+        const va = Array.isArray(a.values) ? a.values : a;
+        const vb = Array.isArray(b.values) ? b.values : b;
+        for (const dc of dateCols) {
+          const da = parseDateScore(va[dc.idx]);
+          const db = parseDateScore(vb[dc.idx]);
+          if (da !== db) return db - da;
+        }
+        return Number(b.rowIndex || 0) - Number(a.rowIndex || 0);
+      });
+    }
 
     function getTarikanReportType() {
       const sub = String(state.activeSubmenu || '').toLowerCase();
@@ -630,7 +688,7 @@
           <div>
             <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
             <div style="font-size:12px;color:#64748b;margin-top:2px;">
-              Mengacu ke sheet: <b>${escapeHtml(primarySheetName)}</b> (endpoint: <b>${USE_STANDALONE_TARIKAN ? 'TARIKAN NEW' : 'MASTER PROXY'}</b>)
+              Mengacu ke sheet: <b>${escapeHtml(primarySheetName)}</b> (endpoint: <b>${USE_STANDALONE_TARIKAN ? 'TARIKAN NEW' : 'MASTER PROXY'}</b> · Urutan: <b>Terbaru → Terlama</b> · <b>${PAGE_SIZE} baris/halaman</b>)
             </div>
           </div>
           <span class="badge" id="tarikanBadge">Memuat...</span>
@@ -660,23 +718,24 @@
           </div>
         </div>
 
-        <div class="table-wrap" id="tarikanTableWrap">
+        <div id="tarikanTableWrap" style="margin-top:12px;">
           <p style="font-size:13px;color:#64748b;">Memuat data dari <b>${escapeHtml(primarySheetName)}</b>...</p>
         </div>
       `;
 
       let activeSheetName = primarySheetName;
       let headers = defaultHeaders.slice();
-      let existingRows = [];
+      let allRows = [];
       let uploadedRows = [];
+      let currentPage = 1;
 
       function bindEditButtons() {
         document.querySelectorAll('.tarikan-edit-btn').forEach(btn => {
           btn.onclick = () => {
             const rowIndex = Number(btn.dataset.row);
-            const found = existingRows.find(r => Number(r.rowIndex) === rowIndex);
+            const found = allRows.find(r => Number(r.rowIndex) === rowIndex);
             const vals = found ? (Array.isArray(found.values) ? found.values : found) : [];
-            openEditModal(activeSheetName, headers, rowIndex, vals);
+            openEditModal(activeSheetName, headers, rowIndex, vals.map(formatDisplayCell));
             const prevSubmit = $('editForm').onsubmit;
             $('editForm').onsubmit = async (e) => {
               e.preventDefault();
@@ -698,10 +757,7 @@
                   rowIndex,
                   row: JSON.stringify(rowValues)
                 });
-                if (!res || !res.ok) {
-                  $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.';
-                  return;
-                }
+                if (!res || !res.ok) { $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.'; return; }
                 $('editModal').classList.remove('open');
                 $('editForm').onsubmit = prevSubmit;
                 await refreshTarikanMeta();
@@ -718,39 +774,93 @@
         });
       }
 
+      function buildPageNumbers(totalPages, current) {
+        if (totalPages <= 1) return [1];
+        const pages = new Set([1, totalPages, current - 1, current, current + 1]);
+        const sorted = Array.from(pages).filter(p => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+        const out = [];
+        for (let i = 0; i < sorted.length; i++) {
+          if (i > 0 && sorted[i] - sorted[i - 1] > 1) out.push('...');
+          out.push(sorted[i]);
+        }
+        return out;
+      }
+
       function renderTable() {
         const ptVal = $('tarikanPt').value;
         const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
         const isPreview = uploadedRows.length > 0;
+        const sourceRows = isPreview
+          ? uploadedRows.map((r, idx) => ({ rowIndex: idx + 1, values: r }))
+          : allRows;
+
+        const totalRows = sourceRows.length;
+        const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+        if (currentPage > totalPages) currentPage = totalPages;
+        if (currentPage < 1) currentPage = 1;
+
+        const startIdx = (currentPage - 1) * PAGE_SIZE;
+        const pageSlice = sourceRows.slice(startIdx, startIdx + PAGE_SIZE);
+
         const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('') + (isPreview ? '' : '<th>Aksi</th>');
 
         let tb = '';
         if (isPreview) {
-          const sample = uploadedRows.slice(0, 50);
-          tb = sample.map(r => {
-            const copy = r.slice();
+          tb = pageSlice.map(r => {
+            const copy = r.values.slice();
             while (copy.length < headers.length) copy.push('');
             if (ptVal) copy[ptIdx] = ptVal;
-            return '<tr>' + headers.map((_, i) => `<td>${escapeHtml(copy[i] ?? '')}</td>`).join('') + '</tr>';
+            return '<tr>' + headers.map((_, i) => `<td>${escapeHtml(formatDisplayCell(copy[i] ?? ''))}</td>`).join('') + '</tr>';
           }).join('');
         } else {
-          const sample = existingRows.slice(0, 50);
-          tb = sample.map(r => {
+          tb = pageSlice.map(r => {
             const rowIndex = r.rowIndex;
             const vals = Array.isArray(r.values) ? r.values : r;
-            const cells = headers.map((_, i) => `<td>${escapeHtml(vals[i] ?? '')}</td>`).join('');
+            const cells = headers.map((_, i) => `<td>${escapeHtml(formatDisplayCell(vals[i] ?? ''))}</td>`).join('');
             return `<tr>${cells}<td><button type="button" class="act-btn edit-btn tarikan-edit-btn" data-row="${rowIndex}">Edit</button></td></tr>`;
           }).join('');
         }
 
+        const pageNums = buildPageNumbers(totalPages, currentPage).map(p => {
+          if (p === '...') return `<span style="padding:0 4px;color:#64748b">…</span>`;
+          return `<button type="button" class="pager-btn ${p === currentPage ? 'active' : ''}" data-page="${p}">${p}</button>`;
+        }).join('');
+
         const infoLabel = isPreview
-          ? `Preview upload <b>${Math.min(50, uploadedRows.length)}</b> / <b>${uploadedRows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
-          : `Data tersimpan di <b>${escapeHtml(activeSheetName)}</b> (menampilkan <b>${Math.min(50, existingRows.length)}</b> baris awal)`;
+          ? `Preview upload baris <b>${totalRows ? startIdx + 1 : 0}–${Math.min(totalRows, startIdx + pageSlice.length)}</b> dari <b>${totalRows}</b> (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
+          : `Menampilkan baris <b>${totalRows ? startIdx + 1 : 0}–${Math.min(totalRows, startIdx + pageSlice.length)}</b> dari <b>${totalRows}</b> di <b>${escapeHtml(activeSheetName)}</b> (Terbaru → Terlama)`;
 
         $('tarikanTableWrap').innerHTML = `
           <div style="font-size:12px;color:#475569;margin-bottom:6px;">${infoLabel}</div>
-          <table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>
+          <div class="tarikan-scroll" id="tarikanScrollBox">
+            <table><thead><tr>${th}</tr></thead><tbody>${tb || '<tr><td colspan="' + (headers.length + 1) + '">Tidak ada data.</td></tr>'}</tbody></table>
+          </div>
+          <div class="tarikan-pager">
+            <div class="pager-group">
+              <button type="button" class="pager-btn" id="panLeftBtn">← Geser Kiri</button>
+              <button type="button" class="pager-btn" id="panRightBtn">Geser Kanan →</button>
+            </div>
+            <div class="pager-group">
+              <button type="button" class="pager-btn" id="prevPageBtn" ${currentPage <= 1 ? 'disabled' : ''}>‹ Prev</button>
+              ${pageNums}
+              <button type="button" class="pager-btn" id="nextPageBtn" ${currentPage >= totalPages ? 'disabled' : ''}>Next ›</button>
+            </div>
+          </div>
         `;
+
+        const scrollBox = $('tarikanScrollBox');
+        if (scrollBox) {
+          $('panLeftBtn').onclick = () => { scrollBox.scrollLeft = Math.max(0, scrollBox.scrollLeft - 360); };
+          $('panRightBtn').onclick = () => { scrollBox.scrollLeft = scrollBox.scrollLeft + 360; };
+        }
+        document.querySelectorAll('#tarikanTableWrap [data-page]').forEach(btn => {
+          btn.onclick = () => { currentPage = Number(btn.dataset.page); renderTable(); };
+        });
+        const prevBtn = $('prevPageBtn');
+        const nextBtn = $('nextPageBtn');
+        if (prevBtn) prevBtn.onclick = () => { if (currentPage > 1) { currentPage--; renderTable(); } };
+        if (nextBtn) nextBtn.onclick = () => { if (currentPage < totalPages) { currentPage++; renderTable(); } };
+
         if (!isPreview) bindEditButtons();
         $('tarikanUploadBtn').disabled = !(ptVal && uploadedRows.length > 0);
       }
@@ -775,10 +885,14 @@
           const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
           if (meta.sheetName) activeSheetName = meta.sheetName;
           if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
-          if (Array.isArray(meta.previewRows)) existingRows = meta.previewRows;
+          const rawRows = Array.isArray(meta.allRows) && meta.allRows.length
+            ? meta.allRows
+            : (Array.isArray(meta.previewRows) ? meta.previewRows : []);
+          allRows = sortNewestFirst(rawRows, headers);
+          currentPage = 1;
           $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
             ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
-          $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? existingRows.length} Baris`;
+          $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? allRows.length} Baris`;
           $('tarikanStatus').style.color = '#0f766e';
           $('tarikanStatus').textContent = '';
         } catch (err) {
@@ -811,11 +925,12 @@
         const wb = XLSX.read(buf, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-        if (!matrix || matrix.length < 2) { uploadedRows = []; renderTable(); return; }
+        if (!matrix || matrix.length < 2) { uploadedRows = []; currentPage = 1; renderTable(); return; }
         const firstStr = matrix[0].join(' ').toLowerCase();
         const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty') || firstStr.includes('subtotal'))
           ? matrix.slice(1) : matrix;
         uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+        currentPage = 1;
         $('tarikanStatus').style.color = '#0f766e';
         $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
         renderTable();
@@ -860,4 +975,7 @@
   })();
   </script>
 </body>
+</body>
+</html>
+
 </html>
