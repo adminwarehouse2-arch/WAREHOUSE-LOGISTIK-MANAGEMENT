@@ -71,14 +71,14 @@
     .btn-sec { background: #e2e8f0; color: #1f2937; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
     .btn-pri { background: var(--teal); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
     .toast { margin-top: 8px; font-size: 13px; color: var(--green); font-weight: 600; }
-  
+
     .tarikan-box { border: 1px solid var(--border); border-radius: 6px; padding: 12px; background: #f8fafc; margin-top: 10px; }
     .tarikan-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; }
     .tarikan-grid > div { flex: 1 1 200px; }
     .tarikan-grid label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
     .tarikan-grid select, .tarikan-grid input[type="file"] { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
   </style>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
   <div id="loginView" class="login-wrap">
@@ -138,6 +138,8 @@
 
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbwlSh4a-NhC1UzqiOIvld1H_Q74WCyj8izx5E6d4yQMUKW8HhNrwena-yRECAmiypTf/exec';
+    const TARIKAN_API_URL = 'https://script.google.com/macros/s/AKfycbxjgA8CYMX97NwchNp0YgCYbzdpZR-Bfr7vSIVtln2Hoe073lhq3bMHUEqVhj63XqZSOA/exec';
+
     const DEFAULT_MENUS = [
       { menu: 'Routing', submenus: [] },
       { menu: 'Armada', submenus: [] },
@@ -238,40 +240,6 @@
       });
     }
 
-    function apiJsonp(params, timeoutMs = 15000) {
-      return new Promise((resolve, reject) => {
-        const cbName = '__whCb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
-        const script = document.createElement('script');
-        const url = new URL(API_URL);
-        Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
-        url.searchParams.set('callback', cbName);
-
-        const timer = setTimeout(() => {
-          cleanup();
-          reject(new Error('Koneksi ke server lama/timeout. Cek akses Web App Apps Script.'));
-        }, timeoutMs);
-
-        function cleanup() {
-          clearTimeout(timer);
-          delete window[cbName];
-          if (script.parentNode) script.parentNode.removeChild(script);
-        }
-
-        window[cbName] = (data) => {
-          cleanup();
-          resolve(data);
-        };
-        script.onerror = () => {
-          cleanup();
-          reject(new Error('Gagal memuat respon dari Apps Script.'));
-        };
-        script.src = url.toString();
-        document.body.appendChild(script);
-      });
-    }
-
-    const TARIKAN_API_URL = 'https://script.google.com/macros/s/AKfycbxjgA8CYMX97NwchNp0YgCYbzdpZR-Bfr7vSIVtln2Hoe073lhq3bMHUEqVhj63XqZSOA/exec';
-
     function apiJsonpTo(baseUrl, params, timeoutMs = 15000) {
       return new Promise((resolve, reject) => {
         const cbName = '__whCb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
@@ -282,7 +250,7 @@
 
         const timer = setTimeout(() => {
           cleanup();
-          reject(new Error('Koneksi ke server lama/timeout.'));
+          reject(new Error('JSONP timeout ke ' + baseUrl));
         }, timeoutMs);
 
         function cleanup() {
@@ -297,7 +265,7 @@
         };
         script.onerror = () => {
           cleanup();
-          reject(new Error('Gagal memuat respon dari Apps Script.'));
+          reject(new Error('Script error / akses ditolak (cek Who has access: Anyone & URL deployment)'));
         };
         script.src = url.toString();
         document.body.appendChild(script);
@@ -305,6 +273,7 @@
     }
 
     async function callEndpoint(baseUrl, params) {
+      let fetchErr = '';
       try {
         const url = new URL(baseUrl);
         Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
@@ -312,9 +281,20 @@
         const timer = setTimeout(() => controller.abort(), 9000);
         const res = await fetch(url.toString(), { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timer);
-        return await res.json();
-      } catch (_) {
+        if (!res.ok) {
+          fetchErr = 'HTTP ' + res.status;
+        } else {
+          return await res.json();
+        }
+      } catch (e) {
+        fetchErr = (e && e.message) ? e.message : 'fetch gagal';
+      }
+
+      try {
         return await apiJsonpTo(baseUrl, params, 15000);
+      } catch (jsonpErr) {
+        const jMsg = (jsonpErr && jsonpErr.message) ? jsonpErr.message : 'JSONP gagal';
+        throw new Error(`${jMsg} (fetch: ${fetchErr})`);
       }
     }
 
@@ -589,278 +569,291 @@
     }
   </script>
 
-<script>
-(function() {
-  const PENDING_HEADERS = [
-    'Transaction Number','Transaction Date','Required Date','Transaction Type',
-    'Origin Code','Origin','Destination Code','Destination','Product Name',
-    'Product Code','Unit','Qty','Delivered Qty','Outstanding Qty','PT'
-  ];
-  const SALES_HEADERS = [
-    'Product Sales Number','Reference Number','Product Sales Date','Required Date','Branch',
-    'Customer Name','Company Name','Customer Branch','Customer Address','Subtotal',
-    'Discount Total','VAT Total','Other Tax Total','Cost Total','Product Sales Total',
-    'Status','Additional Info','PT'
-  ];
+  <script>
+  (function() {
+    const PENDING_HEADERS = [
+      'Transaction Number','Transaction Date','Required Date','Transaction Type',
+      'Origin Code','Origin','Destination Code','Destination','Product Name',
+      'Product Code','Unit','Qty','Delivered Qty','Outstanding Qty','PT'
+    ];
+    const SALES_HEADERS = [
+      'Product Sales Number','Reference Number','Product Sales Date','Required Date','Branch',
+      'Customer Name','Company Name','Customer Branch','Customer Address','Subtotal',
+      'Discount Total','VAT Total','Other Tax Total','Cost Total','Product Sales Total',
+      'Status','Additional Info','PT'
+    ];
 
-  function getTarikanReportType() {
-    const sub = String(state.activeSubmenu || '').toLowerCase();
-    if (sub.includes('pending transaction')) return 'pending';
-    if (sub.includes('product sales') || sub.includes('produk sales')) return 'sales';
-    return null;
-  }
-
-  async function sendTarikanChunk(body) {
-    try {
-      const res = await fetch(TARIKAN_API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body)
-      });
-      return await res.json();
-    } catch (_) {
-      return await tarikanApi({
-        action: 'import_report',
-        token: body.token,
-        reportType: body.reportType,
-        sheetName: body.sheetName,
-        pt: body.pt,
-        mode: 'append',
-        rows: JSON.stringify(body.rows)
-      });
-    }
-  }
-
-  const origRender = renderPanel;
-  renderPanel = async function() {
-    const reportType = getTarikanReportType();
-    if (!reportType) return origRender();
-
-    const isSales = reportType === 'sales';
-    const primarySheetName = isSales ? 'PRODUK SALES REKAPITULATION REPORT' : 'PENDING TRANSACTION REPORT';
-    const fallbackSheetName = isSales ? 'TARIKAN DATA' : 'TARIKAN DATA TRANSAKSI';
-    const defaultHeaders = isSales ? SALES_HEADERS.slice() : PENDING_HEADERS.slice();
-
-    $('panel').innerHTML = `
-      <div class="meta-row">
-        <div>
-          <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
-          <div style="font-size:12px;color:#64748b;margin-top:2px;">
-            Mengacu ke sheet: <b>${escapeHtml(primarySheetName)}</b> (login &amp; menu lain tetap ke MASTER)
-          </div>
-        </div>
-        <span class="badge" id="tarikanBadge">Memuat...</span>
-      </div>
-
-      <div class="tarikan-box">
-        <div class="tarikan-grid">
-          <div>
-            <label>PT (dari MASTER PT)</label>
-            <select id="tarikanPt"><option value="">-- Pilih PT --</option></select>
-          </div>
-          <div>
-            <label>File Excel (.xlsx, .xls, .csv)</label>
-            <input type="file" id="tarikanFile" accept=".xlsx,.xls,.csv" />
-          </div>
-          <div>
-            <label>Mode Masuk</label>
-            <select id="tarikanMode">
-              <option value="append" selected>Tambah ke Baris Terbawah</option>
-            </select>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <button type="button" id="tarikanUploadBtn" class="pill-btn" style="background:var(--green);margin-left:0" disabled>Upload ke ${escapeHtml(primarySheetName)}</button>
-          <span id="tarikanStatus" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
-        </div>
-      </div>
-
-      <div class="table-wrap" id="tarikanTableWrap">
-        <p style="font-size:13px;color:#64748b;">Memuat data dari <b>${escapeHtml(primarySheetName)}</b>...</p>
-      </div>
-    `;
-
-    let activeSheetName = primarySheetName;
-    let headers = defaultHeaders.slice();
-    let existingRows = [];
-    let uploadedRows = [];
-
-    function bindEditButtons() {
-      document.querySelectorAll('.tarikan-edit-btn').forEach(btn => {
-        btn.onclick = () => {
-          const rowIndex = Number(btn.dataset.row);
-          const found = existingRows.find(r => Number(r.rowIndex) === rowIndex);
-          const vals = found ? (Array.isArray(found.values) ? found.values : found) : [];
-          openEditModal(activeSheetName, headers, rowIndex, vals);
-          const prevSubmit = $('editForm').onsubmit;
-          $('editForm').onsubmit = async (e) => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            const colCount = Number(form.dataset.colCount || headers.length);
-            const rowValues = [];
-            for (let i = 0; i < colCount; i++) {
-              const input = form.querySelector(`[name="col_${i}"]`);
-              rowValues.push(input ? input.value : '');
-            }
-            $('saveModal').disabled = true;
-            $('modalErr').textContent = 'Menyimpan perubahan ke ' + activeSheetName + '...';
-            try {
-              const res = await tarikanApi({
-                action: 'upsert',
-                token: state.token,
-                name: activeSheetName,
-                reportType,
-                rowIndex,
-                row: JSON.stringify(rowValues)
-              });
-              if (!res || !res.ok) {
-                $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.';
-                return;
-              }
-              $('editModal').classList.remove('open');
-              $('editForm').onsubmit = prevSubmit;
-              await refreshTarikanMeta();
-              renderTable();
-              $('tarikanStatus').style.color = '#0f766e';
-              $('tarikanStatus').textContent = 'Baris #' + rowIndex + ' diperbarui di ' + activeSheetName + '.';
-            } catch (err) {
-              $('modalErr').textContent = err.message || 'Gagal menyimpan.';
-            } finally {
-              $('saveModal').disabled = false;
-            }
-          };
-        };
-      });
+    function getTarikanReportType() {
+      const sub = String(state.activeSubmenu || '').toLowerCase();
+      if (sub.includes('pending transaction')) return 'pending';
+      if (sub.includes('product sales') || sub.includes('produk sales')) return 'sales';
+      return null;
     }
 
-    function renderTable() {
-      const ptVal = $('tarikanPt').value;
-      const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
-      const isPreview = uploadedRows.length > 0;
-      const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('') + (isPreview ? '' : '<th>Aksi</th>');
-
-      let tb = '';
-      if (isPreview) {
-        const sample = uploadedRows.slice(0, 50);
-        tb = sample.map(r => {
-          const copy = r.slice();
-          while (copy.length < headers.length) copy.push('');
-          if (ptVal) copy[ptIdx] = ptVal;
-          return '<tr>' + headers.map((_, i) => `<td>${escapeHtml(copy[i] ?? '')}</td>`).join('') + '</tr>';
-        }).join('');
-      } else {
-        const sample = existingRows.slice(0, 50);
-        tb = sample.map(r => {
-          const rowIndex = r.rowIndex;
-          const vals = Array.isArray(r.values) ? r.values : r;
-          const cells = headers.map((_, i) => `<td>${escapeHtml(vals[i] ?? '')}</td>`).join('');
-          return `<tr>${cells}<td><button type="button" class="act-btn edit-btn tarikan-edit-btn" data-row="${rowIndex}">Edit</button></td></tr>`;
-        }).join('');
-      }
-
-      const infoLabel = isPreview
-        ? `Preview upload <b>${Math.min(50, uploadedRows.length)}</b> / <b>${uploadedRows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
-        : `Data tersimpan di <b>${escapeHtml(activeSheetName)}</b> (menampilkan <b>${Math.min(50, existingRows.length)}</b> baris awal)`;
-
-      $('tarikanTableWrap').innerHTML = `
-        <div style="font-size:12px;color:#475569;margin-bottom:6px;">${infoLabel}</div>
-        <table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>
-      `;
-      if (!isPreview) bindEditButtons();
-      $('tarikanUploadBtn').disabled = !(ptVal && uploadedRows.length > 0);
-    }
-
-    async function refreshTarikanMeta() {
+    async function sendTarikanChunk(body) {
       try {
-        const metaRes = await tarikanApi({
-          action: 'upload_meta',
-          token: state.token,
-          reportType,
-          preferredSheet: primarySheetName,
-          fallbackSheet: fallbackSheetName
+        const res = await fetch(TARIKAN_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(body)
         });
-        if (!metaRes || !metaRes.ok) {
-          const msg = (metaRes && metaRes.message) || 'Respon upload_meta kosong/gagal.';
-          $('tarikanBadge').textContent = 'Error API';
-          $('tarikanStatus').style.color = '#b91c1c';
-          $('tarikanStatus').textContent = 'Tarikan: ' + msg;
-          return;
-        }
-        const meta = metaRes.meta || {};
-        const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
-        if (meta.sheetName) activeSheetName = meta.sheetName;
-        if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
-        if (Array.isArray(meta.previewRows)) existingRows = meta.previewRows;
-        $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
-          ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
-        $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? existingRows.length} Baris`;
-        $('tarikanStatus').style.color = '#0f766e';
-        $('tarikanStatus').textContent = '';
-      } catch (err) {
-        $('tarikanBadge').textContent = 'Error Koneksi';
-        $('tarikanStatus').style.color = '#b91c1c';
-        $('tarikanStatus').textContent = 'Tarikan: ' + (err && err.message ? err.message : 'Gagal memuat metadata.');
+        return await res.json();
+      } catch (_) {
+        return await tarikanApi({
+          action: 'import_report',
+          token: body.token,
+          reportType: body.reportType,
+          sheetName: body.sheetName,
+          pt: body.pt,
+          mode: 'append',
+          rows: JSON.stringify(body.rows)
+        });
       }
     }
 
-    await refreshTarikanMeta();
-    renderTable();
-    $('tarikanPt').onchange = renderTable;
+    const origRender = renderPanel;
+    renderPanel = async function() {
+      const reportType = getTarikanReportType();
+      if (!reportType) return origRender();
 
-    $('tarikanFile').onchange = async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file || typeof XLSX === 'undefined') return;
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      if (!matrix || matrix.length < 2) { uploadedRows = []; renderTable(); return; }
-      const firstStr = matrix[0].join(' ').toLowerCase();
-      const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty') || firstStr.includes('subtotal'))
-        ? matrix.slice(1) : matrix;
-      uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
-      $('tarikanStatus').style.color = '#0f766e';
-      $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
-      renderTable();
-    };
+      const isSales = reportType === 'sales';
+      const primarySheetName = isSales ? 'PRODUK SALES REKAPITULATION REPORT' : 'PENDING TRANSACTION REPORT';
+      const fallbackSheetName = isSales ? 'TARIKAN DATA' : 'TARIKAN DATA TRANSAKSI';
+      const defaultHeaders = isSales ? SALES_HEADERS.slice() : PENDING_HEADERS.slice();
 
-    $('tarikanUploadBtn').onclick = async () => {
-      const ptVal = $('tarikanPt').value;
-      if (!ptVal || !uploadedRows.length) return;
-      const btn = $('tarikanUploadBtn');
-      btn.disabled = true;
-      const chunkSize = 300;
-      let total = 0;
-      try {
-        for (let i = 0; i < uploadedRows.length; i += chunkSize) {
-          const chunk = uploadedRows.slice(i, i + chunkSize);
-          $('tarikanStatus').style.color = '#0f766e';
-          $('tarikanStatus').textContent = `Upload ${Math.min(i + chunk.length, uploadedRows.length)} / ${uploadedRows.length} baris...`;
-          const res = await sendTarikanChunk({
-            action: 'import_report',
+      $('panel').innerHTML = `
+        <div class="meta-row">
+          <div>
+            <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
+            <div style="font-size:12px;color:#64748b;margin-top:2px;">
+              Mengacu ke sheet: <b>${escapeHtml(primarySheetName)}</b> (login &amp; menu lain tetap ke MASTER)
+            </div>
+          </div>
+          <span class="badge" id="tarikanBadge">Memuat...</span>
+        </div>
+
+        <div class="tarikan-box">
+          <div class="tarikan-grid">
+            <div>
+              <label>PT (dari MASTER PT)</label>
+              <select id="tarikanPt"><option value="">-- Pilih PT --</option></select>
+            </div>
+            <div>
+              <label>File Excel (.xlsx, .xls, .csv)</label>
+              <input type="file" id="tarikanFile" accept=".xlsx,.xls,.csv" />
+            </div>
+            <div>
+              <label>Mode Masuk</label>
+              <select id="tarikanMode">
+                <option value="append" selected>Tambah ke Baris Terbawah</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" id="tarikanUploadBtn" class="pill-btn" style="background:var(--green);margin-left:0" disabled>Upload ke ${escapeHtml(primarySheetName)}</button>
+            <button type="button" id="tarikanPingBtn" class="pill-btn" style="background:#0b8793;margin-left:0">Tes Koneksi TARIKAN</button>
+            <span id="tarikanStatus" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
+          </div>
+        </div>
+
+        <div class="table-wrap" id="tarikanTableWrap">
+          <p style="font-size:13px;color:#64748b;">Memuat data dari <b>${escapeHtml(primarySheetName)}</b>...</p>
+        </div>
+      `;
+
+      let activeSheetName = primarySheetName;
+      let headers = defaultHeaders.slice();
+      let existingRows = [];
+      let uploadedRows = [];
+
+      function bindEditButtons() {
+        document.querySelectorAll('.tarikan-edit-btn').forEach(btn => {
+          btn.onclick = () => {
+            const rowIndex = Number(btn.dataset.row);
+            const found = existingRows.find(r => Number(r.rowIndex) === rowIndex);
+            const vals = found ? (Array.isArray(found.values) ? found.values : found) : [];
+            openEditModal(activeSheetName, headers, rowIndex, vals);
+            const prevSubmit = $('editForm').onsubmit;
+            $('editForm').onsubmit = async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const colCount = Number(form.dataset.colCount || headers.length);
+              const rowValues = [];
+              for (let i = 0; i < colCount; i++) {
+                const input = form.querySelector(`[name="col_${i}"]`);
+                rowValues.push(input ? input.value : '');
+              }
+              $('saveModal').disabled = true;
+              $('modalErr').textContent = 'Menyimpan perubahan ke ' + activeSheetName + '...';
+              try {
+                const res = await tarikanApi({
+                  action: 'upsert',
+                  token: state.token,
+                  name: activeSheetName,
+                  reportType,
+                  rowIndex,
+                  row: JSON.stringify(rowValues)
+                });
+                if (!res || !res.ok) {
+                  $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.';
+                  return;
+                }
+                $('editModal').classList.remove('open');
+                $('editForm').onsubmit = prevSubmit;
+                await refreshTarikanMeta();
+                renderTable();
+                $('tarikanStatus').style.color = '#0f766e';
+                $('tarikanStatus').textContent = 'Baris #' + rowIndex + ' diperbarui di ' + activeSheetName + '.';
+              } catch (err) {
+                $('modalErr').textContent = err.message || 'Gagal menyimpan.';
+              } finally {
+                $('saveModal').disabled = false;
+              }
+            };
+          };
+        });
+      }
+
+      function renderTable() {
+        const ptVal = $('tarikanPt').value;
+        const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
+        const isPreview = uploadedRows.length > 0;
+        const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('') + (isPreview ? '' : '<th>Aksi</th>');
+
+        let tb = '';
+        if (isPreview) {
+          const sample = uploadedRows.slice(0, 50);
+          tb = sample.map(r => {
+            const copy = r.slice();
+            while (copy.length < headers.length) copy.push('');
+            if (ptVal) copy[ptIdx] = ptVal;
+            return '<tr>' + headers.map((_, i) => `<td>${escapeHtml(copy[i] ?? '')}</td>`).join('') + '</tr>';
+          }).join('');
+        } else {
+          const sample = existingRows.slice(0, 50);
+          tb = sample.map(r => {
+            const rowIndex = r.rowIndex;
+            const vals = Array.isArray(r.values) ? r.values : r;
+            const cells = headers.map((_, i) => `<td>${escapeHtml(vals[i] ?? '')}</td>`).join('');
+            return `<tr>${cells}<td><button type="button" class="act-btn edit-btn tarikan-edit-btn" data-row="${rowIndex}">Edit</button></td></tr>`;
+          }).join('');
+        }
+
+        const infoLabel = isPreview
+          ? `Preview upload <b>${Math.min(50, uploadedRows.length)}</b> / <b>${uploadedRows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
+          : `Data tersimpan di <b>${escapeHtml(activeSheetName)}</b> (menampilkan <b>${Math.min(50, existingRows.length)}</b> baris awal)`;
+
+        $('tarikanTableWrap').innerHTML = `
+          <div style="font-size:12px;color:#475569;margin-bottom:6px;">${infoLabel}</div>
+          <table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>
+        `;
+        if (!isPreview) bindEditButtons();
+        $('tarikanUploadBtn').disabled = !(ptVal && uploadedRows.length > 0);
+      }
+
+      async function refreshTarikanMeta() {
+        try {
+          const metaRes = await tarikanApi({
+            action: 'upload_meta',
             token: state.token,
             reportType,
-            sheetName: activeSheetName,
-            pt: ptVal,
-            mode: 'append',
-            rows: chunk
+            preferredSheet: primarySheetName,
+            fallbackSheet: fallbackSheetName
           });
-          if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
-          total += Number(res.inserted || chunk.length);
+          if (!metaRes || !metaRes.ok) {
+            const msg = (metaRes && metaRes.message) || 'Respon upload_meta kosong/gagal.';
+            $('tarikanBadge').textContent = 'Error API';
+            $('tarikanStatus').style.color = '#b91c1c';
+            $('tarikanStatus').textContent = 'Tarikan: ' + msg;
+            return;
+          }
+          const meta = metaRes.meta || {};
+          const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
+          if (meta.sheetName) activeSheetName = meta.sheetName;
+          if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
+          if (Array.isArray(meta.previewRows)) existingRows = meta.previewRows;
+          $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
+            ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
+          $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? existingRows.length} Baris`;
+          $('tarikanStatus').style.color = '#0f766e';
+          $('tarikanStatus').textContent = '';
+        } catch (err) {
+          $('tarikanBadge').textContent = 'Error Koneksi';
+          $('tarikanStatus').style.color = '#b91c1c';
+          $('tarikanStatus').textContent = 'Tarikan: ' + (err && err.message ? err.message : 'Gagal memuat metadata.');
         }
-        $('tarikanStatus').style.color = '#0f766e';
-        $('tarikanStatus').textContent = `Selesai: ${total} baris ditambahkan ke ${activeSheetName} (PT: ${ptVal}).`;
-        uploadedRows = [];
-        await refreshTarikanMeta();
-        renderTable();
-      } catch (err) {
-        $('tarikanStatus').style.color = '#b91c1c';
-        $('tarikanStatus').textContent = 'Error: ' + err.message;
-        btn.disabled = false;
       }
+
+      $('tarikanPingBtn').onclick = async () => {
+        $('tarikanStatus').style.color = '#0f766e';
+        $('tarikanStatus').textContent = 'Menguji ping ke TARIKAN...';
+        try {
+          const pingRes = await tarikanApi({ action: 'ping' });
+          $('tarikanStatus').textContent = 'Ping OK: ' + JSON.stringify(pingRes);
+        } catch (err) {
+          $('tarikanStatus').style.color = '#b91c1c';
+          $('tarikanStatus').textContent = 'Ping gagal: ' + err.message;
+        }
+      };
+
+      await refreshTarikanMeta();
+      renderTable();
+      $('tarikanPt').onchange = renderTable;
+
+      $('tarikanFile').onchange = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || typeof XLSX === 'undefined') return;
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        if (!matrix || matrix.length < 2) { uploadedRows = []; renderTable(); return; }
+        const firstStr = matrix[0].join(' ').toLowerCase();
+        const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty') || firstStr.includes('subtotal'))
+          ? matrix.slice(1) : matrix;
+        uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+        $('tarikanStatus').style.color = '#0f766e';
+        $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
+        renderTable();
+      };
+
+      $('tarikanUploadBtn').onclick = async () => {
+        const ptVal = $('tarikanPt').value;
+        if (!ptVal || !uploadedRows.length) return;
+        const btn = $('tarikanUploadBtn');
+        btn.disabled = true;
+        const chunkSize = 300;
+        let total = 0;
+        try {
+          for (let i = 0; i < uploadedRows.length; i += chunkSize) {
+            const chunk = uploadedRows.slice(i, i + chunkSize);
+            $('tarikanStatus').style.color = '#0f766e';
+            $('tarikanStatus').textContent = `Upload ${Math.min(i + chunk.length, uploadedRows.length)} / ${uploadedRows.length} baris...`;
+            const res = await sendTarikanChunk({
+              action: 'import_report',
+              token: state.token,
+              reportType,
+              sheetName: activeSheetName,
+              pt: ptVal,
+              mode: 'append',
+              rows: chunk
+            });
+            if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
+            total += Number(res.inserted || chunk.length);
+          }
+          $('tarikanStatus').style.color = '#0f766e';
+          $('tarikanStatus').textContent = `Selesai: ${total} baris ditambahkan ke ${activeSheetName} (PT: ${ptVal}).`;
+          uploadedRows = [];
+          await refreshTarikanMeta();
+          renderTable();
+        } catch (err) {
+          $('tarikanStatus').style.color = '#b91c1c';
+          $('tarikanStatus').textContent = 'Error: ' + err.message;
+          btn.disabled = false;
+        }
+      };
     };
-  };
-})();
-</script>
+  })();
+  </script>
 </body>
 </html>
