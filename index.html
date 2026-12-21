@@ -1374,8 +1374,7 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
 
       $('rnResetBtn').onclick = () => fillFormFromRow(null);
       $('rnSearch').oninput = () => { currentPage = 1; renderRowsTable(); };
-      $('rnPanLeft').onclick = () => { $('rnScrollBox').scrollLeft = Math.max(0, $('rnScrollBox').scrollLeft - 360); };
-      $('rnPanRight').onclick = () => { $('rnScrollBox').scrollLeft = $('rnScrollBox').scrollLeft + 360); };
+
       await loadRoutingNew();
     };
     window.renderRoutingNewPanel = renderRoutingNewPanel;
