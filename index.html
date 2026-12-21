@@ -883,6 +883,21 @@
             fallbackSheet: fallbackSheetName
           });
           if (!metaRes || !metaRes.ok) {
+            // Fallback otomatis ke MASTER proxy jika token lintas deployment ditolak
+            if (USE_STANDALONE_TARIKAN) {
+              const fbRes = await api({
+                action: 'upload_meta',
+                token: state.token,
+                reportType,
+                preferredSheet: primarySheetName,
+                fallbackSheet: fallbackSheetName
+              });
+              if (fbRes && fbRes.ok) {
+                metaRes = fbRes;
+              }
+            }
+          }
+          if (!metaRes || !metaRes.ok) {
             const msg = (metaRes && metaRes.message) || 'Respon upload_meta kosong/gagal.';
             $('tarikanBadge').textContent = 'Error API';
             $('tarikanStatus').style.color = '#b91c1c';
@@ -990,7 +1005,7 @@
     function isRoutingNewMenu() {
       const m = String(state.activeMenu || '').trim().toLowerCase();
       const s = String(state.activeSubmenu || '').trim().toLowerCase();
-      return m === 'routing' && s === 'routing';
+      return m === 'routing' && (s === 'routing' || s === 'routing new' || s.includes('routing new'));
     }
 
     function formatDDMMYYYY(raw) {
