@@ -72,25 +72,11 @@
     .btn-pri { background: var(--teal); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
     .toast { margin-top: 8px; font-size: 13px; color: var(--green); font-weight: 600; }
   
-    .perm-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; padding: 10px; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; }
-    .perm-toolbar input { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; min-width: 220px; }
-    .perm-chk { width: 16px; height: 16px; cursor: pointer; accent-color: var(--green); }
-    .perm-cell { text-align: center !important; }
-    .perm-summary { font-size: 11px; color: #0f766e; background: #f0fdfa; border: 1px solid #99f6e4; padding: 2px 7px; border-radius: 999px; font-weight: 700; }
-    .btn-save-chk { background: #0b8793; color: #fff; border: 0; border-radius: 5px; padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .btn-save-chk:hover { background: #086770; }
-    .nav-btn.locked, .sub-locked { opacity: .45; }
-
-  
-    .upload-card { border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #f8fafc; margin-top: 10px; }
-    .upload-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
-    .upload-grid label { display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 5px; }
-    .upload-grid select, .upload-grid input[type="file"] { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
-    .upload-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .btn-upload-go { background: var(--green); color: #fff; border: 0; border-radius: 6px; padding: 9px 14px; font-weight: 700; cursor: pointer; }
-    .btn-upload-go:disabled { opacity: .6; cursor: not-allowed; }
-    .preview-badge { font-size: 12px; background: #ecfeff; color: #0e7490; border: 1px solid #a5f3fc; padding: 4px 10px; border-radius: 999px; font-weight: 700; }
-
+    .upload-box { border: 1px solid var(--border); border-radius: 6px; padding: 12px; background: #f8fafc; margin-top: 10px; }
+    .upload-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; }
+    .upload-row > div { flex: 1 1 200px; }
+    .upload-row label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
+    .upload-row select, .upload-row input[type="file"] { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
   </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -483,7 +469,7 @@
       }
       const cards = state.masters.length
         ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
-        : '<p>Belum ada sheet dengan awalan <b>MASTER </b> yang terdeteksi atau ceklis akses di <b>MASTER ADMIN</b> belum dicentang (pastikan Apps Script sudah di-deploy ke <b>New version</b>).</p>';
+        : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
       $('panel').innerHTML = `
         <div class="meta-row">
           <h3 style="margin:0">Master Data</h3>
@@ -563,453 +549,174 @@
 
 <script>
 (function() {
-  const isChecked = (v) => {
-    if (v === true || v === 1) return true;
-    const s = String(v ?? '').trim().toLowerCase();
-    return ['true','1','yes','y','ya','ok','check','checked','v','✓','✔','x'].includes(s);
-  };
-  const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
-
-  function getUserPerms() {
-    const u = state.user || {};
-    return {
-      isSuperAdmin: Boolean(u.isSuperAdmin || String(u.id || '').toUpperCase() === 'ADMIN'),
-      perms: Array.isArray(u.permissions) ? u.permissions : []
-    };
-  }
-
-  function canAccessKey(key) {
-    const { isSuperAdmin, perms } = getUserPerms();
-    if (isSuperAdmin) return true;
-    if (!perms.length) return false;
-    const nk = norm(key);
-    if (!nk) return false;
-    return perms.some(p => {
-      const np = norm(p);
-      return np === nk || np.startsWith(nk + '.') || np.startsWith(nk + ' ');
-    });
-  }
-
-  const origRenderNav = window.renderNav;
-  window.renderNav = function() {
-    if (typeof origRenderNav === 'function') origRenderNav();
-    const { isSuperAdmin, perms } = getUserPerms();
-    if (isSuperAdmin || !perms.length) return;
-    document.querySelectorAll('#navMenu .nav-btn').forEach(btn => {
-      const menuName = btn.dataset.menu;
-      if (menuName && !canAccessKey(menuName)) {
-        btn.style.display = 'none';
-      }
-    });
-    document.querySelectorAll('#navMenu .sub-menu button').forEach(btn => {
-      const menuName = btn.dataset.menu;
-      const subName = btn.dataset.sub;
-      const allowed = canAccessKey(menuName) || canAccessKey(subName) || canAccessKey(`${menuName}.${subName}`);
-      if (!allowed) btn.style.display = 'none';
-    });
-  };
-
-  const origOpenEditModal = window.openEditModal;
-  window.openEditModal = function(sheetName, headers, rowIndex = null, values = []) {
-    if (String(sheetName).toUpperCase() !== 'MASTER ADMIN') {
-      return origOpenEditModal(sheetName, headers, rowIndex, values);
-    }
-    const isEdit = rowIndex !== null && rowIndex !== undefined;
-    $('modalTitle').textContent = isEdit ? `Edit Ceklis Akses #${rowIndex} — ${sheetName}` : `Tambah User — ${sheetName}`;
-    $('modalErr').textContent = '';
-
-    const baseFields = headers.slice(0, 3).map((h, i) => `
-      <div class="field">
-        <label>${escapeHtml(h)}</label>
-        <input name="f_${i}" value="${escapeHtml(values[i] ?? '')}" ${i === 0 ? 'required' : ''} />
-      </div>
-    `).join('');
-
-    const permItems = headers.slice(3).map((h, idx) => {
-      const colIdx = idx + 3;
-      const checked = isChecked(values[colIdx]) ? 'checked' : '';
-      return `
-        <label style="display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;background:#f8fafc;cursor:pointer;">
-          <input type="checkbox" class="perm-chk" data-col="${colIdx}" ${checked} />
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(h)}">${escapeHtml(h)}</span>
-        </label>
-      `;
-    }).join('');
-
-    $('modalFields').innerHTML = `
-      ${baseFields}
-      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:12px;">Ceklis Hak Akses Kolom (${headers.slice(3).length})</strong>
-        <div style="display:flex;gap:6px;">
-          <button type="button" id="chkAllBtn" class="btn-sec" style="padding:4px 8px;font-size:11px;">Pilih Semua</button>
-          <button type="button" id="unchkAllBtn" class="btn-sec" style="padding:4px 8px;font-size:11px;">Hapus Semua</button>
-        </div>
-      </div>
-      <input id="modalPermFilter" placeholder="Cari nama kolom/akses..." style="width:100%;margin:6px 0 8px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
-      <div id="modalPermGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;max-height:260px;overflow:auto;padding-right:2px;">
-        ${permItems}
-      </div>
-    `;
-
-    $('chkAllBtn').onclick = () => {
-      document.querySelectorAll('#modalPermGrid label').forEach(lbl => {
-        if (lbl.style.display !== 'none') lbl.querySelector('input').checked = true;
-      });
-    };
-    $('unchkAllBtn').onclick = () => {
-      document.querySelectorAll('#modalPermGrid label').forEach(lbl => {
-        if (lbl.style.display !== 'none') lbl.querySelector('input').checked = false;
-      });
-    };
-    $('modalPermFilter').oninput = (e) => {
-      const q = norm(e.target.value);
-      document.querySelectorAll('#modalPermGrid label').forEach(lbl => {
-        const txt = norm(lbl.textContent);
-        lbl.style.display = (!q || txt.includes(q)) ? 'flex' : 'none';
-      });
-    };
-
-    $('editModal').classList.add('open');
-    $('cancelModal').onclick = () => $('editModal').classList.remove('open');
-
-    $('editForm').onsubmit = async (e) => {
-      e.preventDefault();
-      const rowValues = new Array(headers.length).fill('');
-      for (let i = 0; i < 3; i++) {
-        const inp = $('modalFields').querySelector(`[name="f_${i}"]`);
-        rowValues[i] = inp ? inp.value : '';
-      }
-      document.querySelectorAll('#modalPermGrid input[type="checkbox"]').forEach(chk => {
-        const c = Number(chk.dataset.col);
-        rowValues[c] = chk.checked ? true : false;
-      });
-      $('saveModal').disabled = true;
-      $('modalErr').textContent = 'Menyimpan ceklis akses ke Google Sheet...';
-      try {
-        const res = await api({
-          action: 'upsert',
-          token: state.token,
-          name: sheetName,
-          rowIndex: isEdit ? rowIndex : '',
-          row: JSON.stringify(rowValues)
-        });
-        if (!res || !res.ok) {
-          $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan data.';
-          $('saveModal').disabled = false;
-          return;
-        }
-        $('editModal').classList.remove('open');
-        await openMasterSheet(sheetName, false, res.message || 'Ceklis tersimpan');
-      } catch (err) {
-        $('modalErr').textContent = err.message || 'Gagal menyimpan.';
-      } finally {
-        $('saveModal').disabled = false;
-      }
-    };
-  };
-
-  const origOpenMasterSheet = window.openMasterSheet;
-  window.openMasterSheet = async function(name, silent = false, toastMsg = '') {
-    await origOpenMasterSheet(name, silent, toastMsg);
-    if (String(name).toUpperCase() !== 'MASTER ADMIN') return;
-
-    const wrap = $('panel');
-    const table = wrap ? wrap.querySelector('table') : null;
-    if (!table) return;
-
-    const ths = Array.from(table.querySelectorAll('thead th'));
-    const headers = ths.map(th => th.textContent.trim());
-    if (headers.length <= 3) return;
-
-    if (!wrap.querySelector('.perm-toolbar')) {
-      const bar = document.createElement('div');
-      bar.className = 'perm-toolbar';
-      bar.innerHTML = `
-        <input id="permColSearch" placeholder="Filter kolom akses (mis. Routing, Armada)..." />
-        <span class="perm-summary" id="permColCount">${headers.length - 3} Kolom Akses</span>
-        <span style="font-size:12px;color:#475569;">Klik langsung ceklis di tabel lalu tekan <b>Simpan Ceklis</b> pada baris user.</span>
-      `;
-      table.parentNode.insertBefore(bar, table);
-
-      const filterFn = () => {
-        const q = norm($('permColSearch').value);
-        let visibleCols = 0;
-        table.querySelectorAll('tr').forEach((tr, rIdx) => {
-          const cells = Array.from(tr.children);
-          cells.forEach((cell, cIdx) => {
-            if (cIdx < 3 || cIdx === cells.length - 1) return;
-            const hText = norm(headers[cIdx] || '');
-            const show = !q || hText.includes(q);
-            cell.style.display = show ? '' : 'none';
-            if (rIdx === 0 && show) visibleCols++;
-          });
-        });
-        $('permColCount').textContent = `${visibleCols} / ${headers.length - 3} Kolom Akses`;
-      };
-      $('permColSearch').oninput = filterFn;
-    }
-
-    // Add "Simpan Ceklis" header if missing
-    const headRow = table.querySelector('thead tr');
-    if (headRow && !headRow.querySelector('.th-save-chk')) {
-      const th = document.createElement('th');
-      th.className = 'th-save-chk';
-      th.textContent = 'Simpan Ceklis';
-      headRow.insertBefore(th, headRow.lastElementChild);
-    }
-
-    // Convert permission cells into checkboxes
-    table.querySelectorAll('tbody tr').forEach(tr => {
-      const tds = Array.from(tr.children);
-      if (!tds.length || tr.dataset.chkReady === '1') return;
-      tr.dataset.chkReady = '1';
-      const rowIdx = Number(tr.dataset.rowIndex || 0);
-      const actionTd = tds[tds.length - 1];
-
-      for (let c = 3; c < tds.length - 1; c++) {
-        const td = tds[c];
-        const checked = isChecked(td.textContent);
-        td.classList.add('perm-cell');
-        td.innerHTML = `<input type="checkbox" class="perm-chk" data-col="${c}" ${checked ? 'checked' : ''} />`;
-      }
-
-      const saveTd = document.createElement('td');
-      saveTd.className = 'perm-cell';
-      saveTd.innerHTML = `<button type="button" class="btn-save-chk">Simpan Ceklis</button>`;
-      saveTd.querySelector('button').onclick = async (ev) => {
-        const btn = ev.currentTarget;
-        btn.disabled = true;
-        btn.textContent = '...';
-        const rowValues = [];
-        const curTds = Array.from(tr.children);
-        for (let c = 0; c < headers.length; c++) {
-          if (c < 3) {
-            rowValues.push(curTds[c] ? curTds[c].textContent.trim() : '');
-          } else {
-            const chk = curTds[c] ? curTds[c].querySelector('input[type="checkbox"]') : null;
-            rowValues.push(chk ? chk.checked : false);
-          }
-        }
-        try {
-          const res = await api({
-            action: 'upsert',
-            token: state.token,
-            name: 'MASTER ADMIN',
-            rowIndex: rowIdx || '',
-            row: JSON.stringify(rowValues)
-          });
-          if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan');
-          btn.textContent = 'Tersimpan';
-          setTimeout(() => { btn.textContent = 'Simpan Ceklis'; btn.disabled = false; }, 1500);
-        } catch (err) {
-          alert(err.message || 'Gagal menyimpan ceklis.');
-          btn.textContent = 'Simpan Ceklis';
-          btn.disabled = false;
-        }
-      };
-      tr.insertBefore(saveTd, actionTd);
-    });
-  };
-})();
-</script>
-
-
-<script>
-(function() {
   const DEFAULT_HEADERS = [
     'Transaction Number','Transaction Date','Required Date','Transaction Type',
     'Origin Code','Origin','Destination Code','Destination','Product Name',
     'Product Code','Unit','Qty','Delivered Qty','Outstanding Qty','PT'
   ];
 
-  function isUploadReportSubmenu() {
+  function isUploadSubmenu() {
     const sub = String(state.activeSubmenu || '').toLowerCase();
     return sub.includes('pending transaction') || sub.includes('product sales') || sub.includes('produk sales');
   }
 
-  function getReportTypeKey() {
+  function getReportType() {
     const sub = String(state.activeSubmenu || '').toLowerCase();
     return (sub.includes('sales') || sub.includes('produk')) ? 'sales' : 'pending';
   }
 
-  async function postChunkToAppsScript(bodyObj) {
+  async function sendImportChunk(payload) {
     try {
       const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(bodyObj)
+        body: JSON.stringify(payload)
       });
-      const text = await res.text();
-      return JSON.parse(text);
+      return await res.json();
     } catch (_) {
-      // Fallback GET/JSONP for smaller chunks
       return await api({
         action: 'import_report',
-        token: bodyObj.token,
-        reportType: bodyObj.reportType,
-        pt: bodyObj.pt,
-        mode: bodyObj.mode,
-        rows: JSON.stringify(bodyObj.rows)
+        token: payload.token,
+        reportType: payload.reportType,
+        pt: payload.pt,
+        mode: payload.mode,
+        rows: JSON.stringify(payload.rows)
       });
     }
   }
 
-  const origRenderPanel = window.renderPanel;
-  window.renderPanel = async function() {
-    if (!isUploadReportSubmenu()) {
-      return origRenderPanel();
+  const baseRenderPanel = renderPanel;
+  renderPanel = async function() {
+    if (!isUploadSubmenu()) {
+      return baseRenderPanel();
     }
 
-    const reportType = getReportTypeKey();
-    const titleText = `${state.activeMenu} — ${state.activeSubmenu}`;
-    const targetSheetLabel = reportType === 'sales'
+    const reportType = getReportType();
+    const sheetLabel = reportType === 'sales'
       ? 'PRODUK SALES REKAPITULATION REPORT'
       : 'PENDING TRANSACTION REPORT';
 
     $('panel').innerHTML = `
       <div class="meta-row">
         <div>
-          <h3 style="margin:0">${escapeHtml(titleText)}</h3>
-          <div style="font-size:12px;color:#64748b;margin-top:3px;">Target Sheets: <b>TARIKAN DATA SISTEM</b> → <b>${escapeHtml(targetSheetLabel)}</b></div>
+          <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
+          <div style="font-size:12px;color:#64748b;margin-top:2px;">Target: <b>TARIKAN DATA SISTEM</b> → <b>${escapeHtml(sheetLabel)}</b></div>
         </div>
-        <span class="preview-badge" id="targetStatsBadge">Memuat MASTER PT...</span>
+        <span class="badge" id="tarikanBadge">Memuat MASTER PT...</span>
       </div>
 
-      <div class="upload-card">
-        <div class="upload-grid">
+      <div class="upload-box">
+        <div class="upload-row">
           <div>
-            <label>Pilih PT (dari MASTER PT)</label>
-            <select id="uploadPtSelect"><option value="">Memuat...</option></select>
+            <label>PT (dari MASTER PT)</label>
+            <select id="ptSelect"><option value="">-- Pilih PT --</option></select>
           </div>
           <div>
             <label>File Excel (.xlsx, .xls, .csv)</label>
-            <input type="file" id="uploadExcelFile" accept=".xlsx,.xls,.csv" />
+            <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" />
           </div>
           <div>
-            <label>Mode Masuk Data</label>
-            <select id="uploadModeSelect">
-              <option value="append">Tambah ke Baris Terbawah (Append)</option>
-              <option value="replace_pt">Timpa Data PT yang Dipilih saja</option>
+            <label>Mode Masuk</label>
+            <select id="importMode">
+              <option value="append">Tambah ke Baris Terbawah</option>
+              <option value="replace_pt">Timpa Data PT Dipilih</option>
             </select>
           </div>
         </div>
-        <div class="upload-actions">
-          <button type="button" id="btnSubmitUpload" class="btn-upload-go" disabled>Upload ke Sheets Tarikan Data Sistem</button>
-          <span id="uploadStatusMsg" style="font-size:13px;font-weight:600;color:#0f766e;"></span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="btnUploadTarikan" class="pill-btn" style="background:var(--green);margin-left:0" disabled>Upload ke Sheets Tarikan Data Sistem</button>
+          <span id="uploadInfo" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
         </div>
       </div>
 
-      <div class="table-wrap" id="uploadPreviewWrap">
-        <p style="font-size:13px;color:#64748b;">Pilih PT dan file Excel untuk melihat preview sesuai struktur kolom <b>TARIKAN DATA SISTEM</b>.</p>
+      <div class="table-wrap" id="tarikanPreview">
+        <p style="font-size:13px;color:#64748b;">Pilih PT dan file Excel untuk preview sesuai kolom <b>TARIKAN DATA SISTEM</b>.</p>
       </div>
     `;
 
-    let metaHeaders = DEFAULT_HEADERS.slice();
-    let parsedRows = [];
+    let headers = DEFAULT_HEADERS.slice();
+    let rows = [];
 
     try {
       const metaRes = await api({ action: 'upload_meta', token: state.token, reportType });
       const meta = (metaRes && metaRes.ok && metaRes.meta) ? metaRes.meta : {};
       const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
-      if (Array.isArray(meta.headers) && meta.headers.length) {
-        metaHeaders = meta.headers;
-      }
-      $('uploadPtSelect').innerHTML =
-        '<option value="">-- Pilih PT --</option>' +
+      if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
+      $('ptSelect').innerHTML = '<option value="">-- Pilih PT --</option>' +
         ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
-      $('targetStatsBadge').textContent = `${meta.rowCount ?? 0} Baris di Sheets · ${metaHeaders.length} Kolom`;
-    } catch (err) {
-      $('uploadPtSelect').innerHTML = '<option value="OAS">OAS</option><option value="HAB">HAB</option><option value="BCL">BCL</option><option value="IHS">IHS</option><option value="HBS">HBS</option>';
-      $('targetStatsBadge').textContent = 'Default PT';
+      $('tarikanBadge').textContent = `${meta.rowCount ?? 0} Baris · ${headers.length} Kolom`;
+    } catch (_) {
+      $('ptSelect').innerHTML = '<option value="">-- Pilih PT --</option><option value="OAS">OAS</option><option value="HAB">HAB</option><option value="BCL">BCL</option><option value="IHS">IHS</option><option value="HBS">HBS</option>';
+      $('tarikanBadge').textContent = 'Default PT';
     }
 
-    function renderPreviewTable() {
-      const ptVal = $('uploadPtSelect').value;
-      const headers = metaHeaders.slice();
+    function drawPreview() {
+      const ptVal = $('ptSelect').value;
       const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
-      const thHtml = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
-      const rowsToShow = parsedRows.slice(0, 100);
-      const tbHtml = rowsToShow.map(r => {
+      const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+      const sample = rows.slice(0, 50);
+      const tb = sample.map(r => {
         const copy = r.slice();
         while (copy.length < headers.length) copy.push('');
         copy[ptIdx] = ptVal || copy[ptIdx] || '';
         return '<tr>' + copy.map(c => `<td>${escapeHtml(c ?? '')}</td>`).join('') + '</tr>';
       }).join('');
-
-      $('uploadPreviewWrap').innerHTML = `
-        <div style="margin:8px 0;font-size:12px;color:#334155;">
-          Preview <b>${rowsToShow.length}</b> dari <b>${parsedRows.length}</b> baris Excel (kolom <b>PT</b> otomatis terisi: <b>${escapeHtml(ptVal || '-')}</b>).
-        </div>
-        <table><thead><tr>${thHtml}</tr></thead><tbody>${tbHtml}</tbody></table>
+      $('tarikanPreview').innerHTML = `
+        <div style="font-size:12px;color:#475569;margin-bottom:6px;">Preview <b>${sample.length}</b> dari <b>${rows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)</div>
+        <table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>
       `;
-      $('btnSubmitUpload').disabled = !(ptVal && parsedRows.length > 0);
+      $('btnUploadTarikan').disabled = !(ptVal && rows.length > 0);
     }
 
-    $('uploadPtSelect').onchange = renderPreviewTable;
+    $('ptSelect').onchange = drawPreview;
 
-    $('uploadExcelFile').onchange = async (e) => {
+    $('excelFile').onchange = async (e) => {
       const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      if (typeof XLSX === 'undefined') {
-        $('uploadStatusMsg').textContent = 'Library XLSX belum termuat (cek koneksi internet).';
-        return;
-      }
+      if (!file || typeof XLSX === 'undefined') return;
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array' });
-      const firstSheet = wb.SheetNames[0];
-      const ws = wb.Sheets[firstSheet];
+      const ws = wb.Sheets[wb.SheetNames[0]];
       const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      if (!matrix || matrix.length < 2) {
-        parsedRows = [];
-        renderPreviewTable();
-        return;
-      }
-      // Detect if row 0 is header
-      const firstRowStr = matrix[0].join(' ').toLowerCase();
-      const dataRows = (firstRowStr.includes('transaction') || firstRowStr.includes('product') || firstRowStr.includes('qty'))
-        ? matrix.slice(1)
-        : matrix;
-
-      parsedRows = dataRows.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
-      $('uploadStatusMsg').textContent = `File terbaca: ${file.name} (${parsedRows.length} baris)`;
-      renderPreviewTable();
+      if (!matrix || matrix.length < 2) { rows = []; drawPreview(); return; }
+      const firstStr = matrix[0].join(' ').toLowerCase();
+      const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty'))
+        ? matrix.slice(1) : matrix;
+      rows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+      $('uploadInfo').textContent = `${file.name} (${rows.length} baris)`;
+      drawPreview();
     };
 
-    $('btnSubmitUpload').onclick = async () => {
-      const ptVal = $('uploadPtSelect').value;
-      const modeVal = $('uploadModeSelect').value;
-      if (!ptVal || !parsedRows.length) return;
-
-      const btn = $('btnSubmitUpload');
+    $('btnUploadTarikan').onclick = async () => {
+      const ptVal = $('ptSelect').value;
+      const modeVal = $('importMode').value;
+      if (!ptVal || !rows.length) return;
+      const btn = $('btnUploadTarikan');
       btn.disabled = true;
-      const chunkSize = 250;
-      let totalInserted = 0;
-
+      const chunkSize = 300;
+      let total = 0;
       try {
-        for (let i = 0; i < parsedRows.length; i += chunkSize) {
-          const chunk = parsedRows.slice(i, i + chunkSize);
-          const effectiveMode = (i === 0) ? modeVal : 'append';
-          $('uploadStatusMsg').textContent = `Mengupload baris ${i + 1} - ${Math.min(i + chunk.length, parsedRows.length)} dari ${parsedRows.length}...`;
-          const res = await postChunkToAppsScript({
+        for (let i = 0; i < rows.length; i += chunkSize) {
+          const chunk = rows.slice(i, i + chunkSize);
+          $('uploadInfo').textContent = `Upload ${Math.min(i + chunk.length, rows.length)} / ${rows.length} baris...`;
+          const res = await sendImportChunk({
             action: 'import_report',
             token: state.token,
             reportType,
             pt: ptVal,
-            mode: effectiveMode,
+            mode: i === 0 ? modeVal : 'append',
             rows: chunk
           });
-          if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal mengupload data.');
-          totalInserted += Number(res.inserted || chunk.length);
+          if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
+          total += Number(res.inserted || chunk.length);
         }
-        $('uploadStatusMsg').textContent = `Selesai! ${totalInserted} baris masuk ke ${targetSheetLabel} (PT: ${ptVal}).`;
+        $('uploadInfo').textContent = `Selesai: ${total} baris masuk ke ${sheetLabel} (PT: ${ptVal}).`;
       } catch (err) {
-        $('uploadStatusMsg').textContent = 'Error: ' + (err.message || 'Gagal upload.');
+        $('uploadInfo').textContent = 'Error: ' + err.message;
         btn.disabled = false;
       }
     };
   };
 })();
 </script>
-
 </body>
 </html>
