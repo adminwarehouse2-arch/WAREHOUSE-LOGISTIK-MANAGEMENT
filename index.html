@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WH System — GitHub Lite</title>
+  <style>
+    :root { --teal: #0b8793; --teal-dark: #086770; --bg: #f4f6f8; --border: #dce3e8; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #1f2937; }
+    .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+    .login-card { width: 100%; max-width: 360px; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 24px; }
+    .login-card h2 { margin: 0 0 6px; color: var(--teal-dark); }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; margin-bottom: 4px; color: #4b5563; }
+    .field input { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .btn { width: 100%; padding: 10px; border: 0; border-radius: 6px; background: var(--teal); color: #fff; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: var(--teal-dark); }
+    .err { color: #b91c1c; font-size: 13px; margin-top: 8px; min-height: 18px; }
+
+    .app { display: none; min-height: 100vh; }
+    .sidebar { width: 230px; background: linear-gradient(180deg, #0d9488, #0b8793); color: #fff; flex-shrink: 0; }
+    .brand { padding: 16px; font-weight: 700; border-bottom: 1px solid rgba(255,255,255,.15); }
+    .user-box { padding: 12px 16px; font-size: 12px; background: rgba(0,0,0,.12); }
+    .nav button { width: 100%; text-align: left; background: none; border: 0; color: #e6fffa; padding: 12px 16px; cursor: pointer; font-size: 14px; }
+    .nav button.active, .nav button:hover { background: rgba(255,255,255,.18); font-weight: 600; }
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 48px; background: var(--teal); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+    .content { padding: 18px; }
+    .panel { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 16px; }
+    .grid-masters { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 14px 0; }
+    .master-btn { padding: 14px 12px; border: 0; border-radius: 5px; background: var(--teal); color: #fff; font-weight: 600; cursor: pointer; }
+    .master-btn:hover { background: var(--teal-dark); }
+    .table-wrap { overflow: auto; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; white-space: nowrap; }
+    th { background: #f1f5f9; }
+    .pill-btn { background: rgba(255,255,255,.2); color: #fff; border: 0; padding: 6px 10px; border-radius: 4px; cursor: pointer; margin-left: 6px; }
+    .search-input { width: 100%; max-width: 320px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <h2>Login Sistem WH</h2>
+      <div class="field"><label>ID</label><input id="loginId" required autocomplete="username" /></div>
+      <div class="field"><label>Password</label><input id="loginPw" type="password" required autocomplete="current-password" /></div>
+      <button class="btn" type="submit">Masuk</button>
+      <div id="loginErr" class="err"></div>
+    </form>
+  </div>
+
+  <div id="appView" class="app">
+    <aside class="sidebar">
+      <div class="brand">WH SYSTEM</div>
+      <div id="userInfo" class="user-box"></div>
+      <nav id="navMenu" class="nav"></nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <span id="pageTitle">Routing</span>
+        <div>
+          <button id="refreshBtn" class="pill-btn">Refresh Master</button>
+          <button id="logoutBtn" class="pill-btn">Logout</button>
+        </div>
+      </header>
+      <main class="content">
+        <div id="panel" class="panel"></div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbwlSh4a-NhC1UzqiOlvld1H_Q74WCyj8izx5E6d4yQMUKW8HhNrwena-yRECAmiypTf/exec';
+    const MENUS = ['Routing', 'Armada', 'Inventory', 'Stock Opname', 'Arus Kas', 'Master', 'Report'];
+    let state = { token: '', user: null, activeMenu: 'Routing', masters: [] };
+
+    const $ = (id) => document.getElementById(id);
+
+    function renderNav() {
+      $('navMenu').innerHTML = MENUS.map(m =>
+        `<button class="${state.activeMenu === m ? 'active' : ''}" data-menu="${m}">${m}</button>`
+      ).join('');
+      document.querySelectorAll('#navMenu button').forEach(btn => {
+        btn.onclick = () => {
+          state.activeMenu = btn.dataset.menu;
+          $('pageTitle').textContent = state.activeMenu;
+          renderNav();
+          renderPanel();
+        };
+      });
+    }
+
+    async function api(params) {
+      const url = new URL(API_URL);
+      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+      const res = await fetch(url.toString());
+      return res.json();
+    }
+
+    async function loadMasters() {
+      const res = await api({ action: 'masters', token: state.token });
+      if (res.ok) {
+        state.masters = res.sheets || [];
+        if (state.activeMenu === 'Master') renderPanel();
+      }
+    }
+
+    async function openMasterSheet(name) {
+      $('panel').innerHTML = `<h3>${name}</h3><p>Memuat data...</p>`;
+      const res = await api({ action: 'sheet', token: state.token, name });
+      if (!res.ok) return ($('panel').innerHTML = `<p>${res.message}</p>`);
+      const { headers, rows } = res.data;
+      const headHtml = headers.map(h => `<th>${h}</th>`).join('');
+      const renderRows = (filtered) => filtered.map(r => `<tr>${r.map(c => `<td>${c ?? ''}</td>`).join('')}</tr>`).join('');
+
+      $('panel').innerHTML = `
+        <button id="backMaster" class="pill-btn" style="background:#0b8793;margin-left:0;margin-bottom:10px">← Kembali ke Master Data</button>
+        <h3>${name}</h3>
+        <input id="tableSearch" class="search-input" placeholder="Cari data..." />
+        <div class="table-wrap">
+          <table><thead><tr>${headHtml}</tr></thead><tbody id="tableBody">${renderRows(rows)}</tbody></table>
+        </div>
+      `;
+      $('backMaster').onclick = () => renderPanel();
+      $('tableSearch').oninput = (e) => {
+        const q = e.target.value.toLowerCase();
+        const filtered = rows.filter(r => r.some(c => String(c ?? '').toLowerCase().includes(q)));
+        $('tableBody').innerHTML = renderRows(filtered);
+      };
+    }
+
+    function renderPanel() {
+      if (state.activeMenu !== 'Master') {
+        $('panel').innerHTML = `<h3>${state.activeMenu}</h3><p>Modul ${state.activeMenu} siap dihubungkan ke sheet transaksi.</p>`;
+        return;
+      }
+      const cards = state.masters.length
+        ? state.masters.map(s => `<button class="master-btn" data-sheet="${s.name}">${s.label}</button>`).join('')
+        : '<p>Belum ada sheet dengan awalan <b>MASTER </b> (selain MASTER ADMIN).</p>';
+      $('panel').innerHTML = `
+        <h3>Master Data</h3>
+        <div class="grid-masters">${cards}</div>
+      `;
+      document.querySelectorAll('.master-btn').forEach(b => {
+        b.onclick = () => openMasterSheet(b.dataset.sheet);
+      });
+    }
+
+    $('loginForm').onsubmit = async (e) => {
+      e.preventDefault();
+      $('loginErr').textContent = 'Memeriksa akun...';
+      const res = await api({ action: 'login', id: $('loginId').value, pw: $('loginPw').value });
+      if (!res.ok) return ($('loginErr').textContent = res.message);
+      state.token = res.token;
+      state.user = res.user;
+      sessionStorage.setItem('wh_auth', JSON.stringify({ token: res.token, user: res.user }));
+      startApp();
+    };
+
+    function startApp() {
+      $('loginView').style.display = 'none';
+      $('appView').style.display = 'flex';
+      $('userInfo').innerHTML = `<b>${state.user.id}</b><br>${state.user.bagian}`;
+      renderNav();
+      renderPanel();
+      loadMasters();
+    }
+
+    $('refreshBtn').onclick = loadMasters;
+    $('logoutBtn').onclick = () => {
+      sessionStorage.removeItem('wh_auth');
+      location.reload();
+    };
+
+    const saved = sessionStorage.getItem('wh_auth');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      state.token = parsed.token;
+      state.user = parsed.user;
+      startApp();
+    }
+  </script>
+</body>
+</html>
