@@ -137,7 +137,7 @@
   </div>
 
   <script>
-    const API_URL = 'https://script.google.com/macros/s/AKfycbxjgA8CYMX97NwchNp0YgCYbzdpZR-Bfr7vSIVtln2Hoe073lhq3bMHUEqVhj63XqZSOA/exec';
+    const API_URL = 'https://script.google.com/macros/s/AKfycbwlSh4a-NhC1UzqiOIvld1H_Q74WCyj8izx5E6d4yQMUKW8HhNrwena-yRECAmiypTf/exec';
     const DEFAULT_MENUS = [
       { menu: 'Routing', submenus: [] },
       { menu: 'Armada', submenus: [] },
@@ -270,22 +270,60 @@
       });
     }
 
-    async function api(params) {
+    const TARIKAN_API_URL = 'https://script.google.com/macros/s/AKfycbxjgA8CYMX97NwchNp0YgCYbzdpZR-Bfr7vSIVtln2Hoe073lhq3bMHUEqVhj63XqZSOA/exec';
+
+    function apiJsonpTo(baseUrl, params, timeoutMs = 15000) {
+      return new Promise((resolve, reject) => {
+        const cbName = '__whCb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+        const script = document.createElement('script');
+        const url = new URL(baseUrl);
+        Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
+        url.searchParams.set('callback', cbName);
+
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('Koneksi ke server lama/timeout.'));
+        }, timeoutMs);
+
+        function cleanup() {
+          clearTimeout(timer);
+          delete window[cbName];
+          if (script.parentNode) script.parentNode.removeChild(script);
+        }
+
+        window[cbName] = (data) => {
+          cleanup();
+          resolve(data);
+        };
+        script.onerror = () => {
+          cleanup();
+          reject(new Error('Gagal memuat respon dari Apps Script.'));
+        };
+        script.src = url.toString();
+        document.body.appendChild(script);
+      });
+    }
+
+    async function callEndpoint(baseUrl, params) {
       try {
-        const url = new URL(API_URL);
+        const url = new URL(baseUrl);
         Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 9000);
         const res = await fetch(url.toString(), { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timer);
         return await res.json();
-      } catch (fetchErr) {
-        try {
-          return await apiJsonp(params, 15000);
-        } catch (jsonpErr) {
-          throw new Error('Gagal memuat respon dari Apps Script (cek akses Anyone & deploy versi baru).');
-        }
+      } catch (_) {
+        return await apiJsonpTo(baseUrl, params, 15000);
       }
+    }
+
+    async function api(params) {
+      return callEndpoint(API_URL, params);
+    }
+
+    async function tarikanApi(params) {
+      return callEndpoint(TARIKAN_API_URL, params);
     }
 
     async function loadMasters(silent = false) {
@@ -568,14 +606,14 @@
 
   async function sendTarikanChunk(body) {
     try {
-      const res = await fetch(API_URL, {
+      const res = await fetch(TARIKAN_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(body)
       });
       return await res.json();
     } catch (_) {
-      return await api({
+      return await tarikanApi({
         action: 'import_report',
         token: body.token,
         reportType: body.reportType,
@@ -597,7 +635,7 @@
       <div class="meta-row">
         <div>
           <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
-          <div style="font-size:12px;color:#64748b;margin-top:2px;">Data dari Sheets Tarikan: <b>${escapeHtml(sheetLabel)}</b> (menu lain tetap mengacu ke MASTER)</div>
+          <div style="font-size:12px;color:#64748b;margin-top:2px;">Data dari Sheets Tarikan: <b>${escapeHtml(sheetLabel)}</b> (login &amp; menu lain tetap ke MASTER)</div>
         </div>
         <span class="badge" id="tarikanBadge">Memuat...</span>
       </div>
@@ -664,7 +702,7 @@
     }
 
     try {
-      const metaRes = await api({ action: 'upload_meta', token: state.token, reportType });
+      const metaRes = await tarikanApi({ action: 'upload_meta', token: state.token, reportType });
       const meta = (metaRes && metaRes.ok && metaRes.meta) ? metaRes.meta : {};
       const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
       if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
@@ -721,7 +759,7 @@
         }
         $('tarikanStatus').textContent = `Selesai: ${total} baris masuk ke ${sheetLabel} (PT: ${ptVal}).`;
         uploadedRows = [];
-        const metaRes = await api({ action: 'upload_meta', token: state.token, reportType });
+        const metaRes = await tarikanApi({ action: 'upload_meta', token: state.token, reportType });
         if (metaRes && metaRes.ok && metaRes.meta) {
           if (Array.isArray(metaRes.meta.previewRows)) existingRows = metaRes.meta.previewRows;
           $('tarikanBadge').textContent = `${metaRes.meta.sheetName || sheetLabel} · ${metaRes.meta.rowCount ?? 0} Baris`;
