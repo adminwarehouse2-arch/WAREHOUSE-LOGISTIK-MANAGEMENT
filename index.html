@@ -472,7 +472,7 @@
       }
       const cards = state.masters.length
         ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
-        : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
+        : '<p>Belum ada sheet dengan awalan <b>MASTER </b> yang terdeteksi atau ceklis akses di <b>MASTER ADMIN</b> belum dicentang (pastikan Apps Script sudah di-deploy ke <b>New version</b>).</p>';
       $('panel').innerHTML = `
         <div class="meta-row">
           <h3 style="margin:0">Master Data</h3>
