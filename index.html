@@ -591,10 +591,16 @@
 
 <script>
 (function() {
-  const DEFAULT_HEADERS = [
+  const PENDING_HEADERS = [
     'Transaction Number','Transaction Date','Required Date','Transaction Type',
     'Origin Code','Origin','Destination Code','Destination','Product Name',
     'Product Code','Unit','Qty','Delivered Qty','Outstanding Qty','PT'
+  ];
+  const SALES_HEADERS = [
+    'Product Sales Number','Reference Number','Product Sales Date','Required Date','Branch',
+    'Customer Name','Company Name','Customer Branch','Customer Address','Subtotal',
+    'Discount Total','VAT Total','Other Tax Total','Cost Total','Product Sales Total',
+    'Status','Additional Info','PT'
   ];
 
   function getTarikanReportType() {
@@ -617,8 +623,9 @@
         action: 'import_report',
         token: body.token,
         reportType: body.reportType,
+        sheetName: body.sheetName,
         pt: body.pt,
-        mode: body.mode,
+        mode: 'append',
         rows: JSON.stringify(body.rows)
       });
     }
@@ -629,13 +636,18 @@
     const reportType = getTarikanReportType();
     if (!reportType) return origRender();
 
-    const sheetLabel = reportType === 'sales' ? 'TARIKAN DATA' : 'TARIKAN DATA TRANSAKSI';
+    const isSales = reportType === 'sales';
+    const primarySheetName = isSales ? 'PRODUK SALES REKAPITULATION REPORT' : 'PENDING TRANSACTION REPORT';
+    const fallbackSheetName = isSales ? 'TARIKAN DATA' : 'TARIKAN DATA TRANSAKSI';
+    const defaultHeaders = isSales ? SALES_HEADERS.slice() : PENDING_HEADERS.slice();
 
     $('panel').innerHTML = `
       <div class="meta-row">
         <div>
           <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
-          <div style="font-size:12px;color:#64748b;margin-top:2px;">Data dari Sheets Tarikan: <b>${escapeHtml(sheetLabel)}</b> (login &amp; menu lain tetap ke MASTER)</div>
+          <div style="font-size:12px;color:#64748b;margin-top:2px;">
+            Mengacu ke sheet: <b>${escapeHtml(primarySheetName)}</b> (login &amp; menu lain tetap ke MASTER)
+          </div>
         </div>
         <span class="badge" id="tarikanBadge">Memuat...</span>
       </div>
@@ -653,66 +665,133 @@
           <div>
             <label>Mode Masuk</label>
             <select id="tarikanMode">
-              <option value="append">Tambah ke Baris Terbawah</option>
-              <option value="replace_pt">Timpa Data PT Dipilih</option>
+              <option value="append" selected>Tambah ke Baris Terbawah</option>
             </select>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <button type="button" id="tarikanUploadBtn" class="pill-btn" style="background:var(--green);margin-left:0" disabled>Upload ke ${escapeHtml(sheetLabel)}</button>
+          <button type="button" id="tarikanUploadBtn" class="pill-btn" style="background:var(--green);margin-left:0" disabled>Upload ke ${escapeHtml(primarySheetName)}</button>
           <span id="tarikanStatus" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
         </div>
       </div>
 
       <div class="table-wrap" id="tarikanTableWrap">
-        <p style="font-size:13px;color:#64748b;">Memuat data dari <b>${escapeHtml(sheetLabel)}</b>...</p>
+        <p style="font-size:13px;color:#64748b;">Memuat data dari <b>${escapeHtml(primarySheetName)}</b>...</p>
       </div>
     `;
 
-    let headers = DEFAULT_HEADERS.slice();
+    let activeSheetName = primarySheetName;
+    let headers = defaultHeaders.slice();
     let existingRows = [];
     let uploadedRows = [];
+
+    function bindEditButtons() {
+      document.querySelectorAll('.tarikan-edit-btn').forEach(btn => {
+        btn.onclick = () => {
+          const rowIndex = Number(btn.dataset.row);
+          const found = existingRows.find(r => Number(r.rowIndex) === rowIndex);
+          const vals = found ? (Array.isArray(found.values) ? found.values : found) : [];
+          openEditModal(activeSheetName, headers, rowIndex, vals);
+          const prevSubmit = $('editForm').onsubmit;
+          $('editForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const colCount = Number(form.dataset.colCount || headers.length);
+            const rowValues = [];
+            for (let i = 0; i < colCount; i++) {
+              const input = form.querySelector(`[name="col_${i}"]`);
+              rowValues.push(input ? input.value : '');
+            }
+            $('saveModal').disabled = true;
+            $('modalErr').textContent = 'Menyimpan perubahan ke ' + activeSheetName + '...';
+            try {
+              const res = await tarikanApi({
+                action: 'upsert',
+                token: state.token,
+                name: activeSheetName,
+                reportType,
+                rowIndex,
+                row: JSON.stringify(rowValues)
+              });
+              if (!res || !res.ok) {
+                $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.';
+                return;
+              }
+              $('editModal').classList.remove('open');
+              $('editForm').onsubmit = prevSubmit;
+              await refreshTarikanMeta();
+              renderTable();
+              $('tarikanStatus').textContent = 'Baris #' + rowIndex + ' diperbarui di ' + activeSheetName + '.';
+            } catch (err) {
+              $('modalErr').textContent = err.message || 'Gagal menyimpan.';
+            } finally {
+              $('saveModal').disabled = false;
+            }
+          };
+        };
+      });
+    }
 
     function renderTable() {
       const ptVal = $('tarikanPt').value;
       const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
-      const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
-      const sourceRows = uploadedRows.length > 0
-        ? uploadedRows.slice(0, 50).map(r => {
-            const copy = r.slice();
-            while (copy.length < headers.length) copy.push('');
-            if (ptVal) copy[ptIdx] = ptVal;
-            return copy;
-          })
-        : existingRows.slice(0, 50).map(r => (Array.isArray(r.values) ? r.values : r));
+      const isPreview = uploadedRows.length > 0;
+      const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('') + (isPreview ? '' : '<th>Aksi</th>');
 
-      const tb = sourceRows.map(copy =>
-        '<tr>' + headers.map((_, i) => `<td>${escapeHtml(copy[i] ?? '')}</td>`).join('') + '</tr>'
-      ).join('');
+      let tb = '';
+      if (isPreview) {
+        const sample = uploadedRows.slice(0, 50);
+        tb = sample.map(r => {
+          const copy = r.slice();
+          while (copy.length < headers.length) copy.push('');
+          if (ptVal) copy[ptIdx] = ptVal;
+          return '<tr>' + headers.map((_, i) => `<td>${escapeHtml(copy[i] ?? '')}</td>`).join('') + '</tr>';
+        }).join('');
+      } else {
+        const sample = existingRows.slice(0, 50);
+        tb = sample.map(r => {
+          const rowIndex = r.rowIndex;
+          const vals = Array.isArray(r.values) ? r.values : r;
+          const cells = headers.map((_, i) => `<td>${escapeHtml(vals[i] ?? '')}</td>`).join('');
+          return `<tr>${cells}<td><button type="button" class="act-btn edit-btn tarikan-edit-btn" data-row="${rowIndex}">Edit</button></td></tr>`;
+        }).join('');
+      }
 
-      const infoLabel = uploadedRows.length > 0
-        ? `Preview upload <b>${sourceRows.length}</b> / <b>${uploadedRows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
-        : `Data tersimpan di <b>${escapeHtml(sheetLabel)}</b> (menampilkan <b>${sourceRows.length}</b> baris awal)`;
+      const infoLabel = isPreview
+        ? `Preview upload <b>${Math.min(50, uploadedRows.length)}</b> / <b>${uploadedRows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
+        : `Data tersimpan di <b>${escapeHtml(activeSheetName)}</b> (menampilkan <b>${Math.min(50, existingRows.length)}</b> baris awal)`;
 
       $('tarikanTableWrap').innerHTML = `
         <div style="font-size:12px;color:#475569;margin-bottom:6px;">${infoLabel}</div>
         <table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>
       `;
+      if (!isPreview) bindEditButtons();
       $('tarikanUploadBtn').disabled = !(ptVal && uploadedRows.length > 0);
     }
 
-    try {
-      const metaRes = await tarikanApi({ action: 'upload_meta', token: state.token, reportType });
+    async function refreshTarikanMeta() {
+      const metaRes = await tarikanApi({
+        action: 'upload_meta',
+        token: state.token,
+        reportType,
+        preferredSheet: primarySheetName,
+        fallbackSheet: fallbackSheetName
+      });
       const meta = (metaRes && metaRes.ok && metaRes.meta) ? metaRes.meta : {};
       const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
+      if (meta.sheetName) activeSheetName = meta.sheetName;
       if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
       if (Array.isArray(meta.previewRows)) existingRows = meta.previewRows;
       $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
         ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
-      $('tarikanBadge').textContent = `${meta.sheetName || sheetLabel} · ${meta.rowCount ?? 0} Baris`;
+      $('tarikanBadge').textContent = `${activeSheetName} · ${meta.rowCount ?? existingRows.length} Baris`;
+    }
+
+    try {
+      await refreshTarikanMeta();
     } catch (_) {
       $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option><option value="OAS">OAS</option><option value="HAB">HAB</option><option value="BCL">BCL</option><option value="IHS">IHS</option><option value="HBS">HBS</option>';
-      $('tarikanBadge').textContent = sheetLabel;
+      $('tarikanBadge').textContent = activeSheetName;
     }
 
     renderTable();
@@ -727,7 +806,7 @@
       const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
       if (!matrix || matrix.length < 2) { uploadedRows = []; renderTable(); return; }
       const firstStr = matrix[0].join(' ').toLowerCase();
-      const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty'))
+      const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty') || firstStr.includes('subtotal'))
         ? matrix.slice(1) : matrix;
       uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
       $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
@@ -736,7 +815,6 @@
 
     $('tarikanUploadBtn').onclick = async () => {
       const ptVal = $('tarikanPt').value;
-      const modeVal = $('tarikanMode').value;
       if (!ptVal || !uploadedRows.length) return;
       const btn = $('tarikanUploadBtn');
       btn.disabled = true;
@@ -750,20 +828,17 @@
             action: 'import_report',
             token: state.token,
             reportType,
+            sheetName: activeSheetName,
             pt: ptVal,
-            mode: i === 0 ? modeVal : 'append',
+            mode: 'append',
             rows: chunk
           });
           if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
           total += Number(res.inserted || chunk.length);
         }
-        $('tarikanStatus').textContent = `Selesai: ${total} baris masuk ke ${sheetLabel} (PT: ${ptVal}).`;
+        $('tarikanStatus').textContent = `Selesai: ${total} baris ditambahkan ke ${activeSheetName} (PT: ${ptVal}).`;
         uploadedRows = [];
-        const metaRes = await tarikanApi({ action: 'upload_meta', token: state.token, reportType });
-        if (metaRes && metaRes.ok && metaRes.meta) {
-          if (Array.isArray(metaRes.meta.previewRows)) existingRows = metaRes.meta.previewRows;
-          $('tarikanBadge').textContent = `${metaRes.meta.sheetName || sheetLabel} · ${metaRes.meta.rowCount ?? 0} Baris`;
-        }
+        await refreshTarikanMeta();
         renderTable();
       } catch (err) {
         $('tarikanStatus').textContent = 'Error: ' + err.message;
