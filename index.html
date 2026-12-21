@@ -536,6 +536,9 @@
       document.querySelectorAll('.master-btn').forEach(b => {
         b.onclick = () => openMasterSheet(b.dataset.sheet, false);
       });
+      } catch (err) {
+        $('panel').innerHTML = `<p style="color:#b91c1c">Error: ${escapeHtml(err && err.message ? err.message : String(err))}</p>`;
+      }
     }
 
     function startAutoSync() {
@@ -1146,7 +1149,7 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
       let meta = { headers: [], rows: [], armadaList: [], statusList: [], customers: [] };
       let selectedRowIndex = null;
       let currentPage = 1;
-      const PAGE_SIZE = 30;
+      const RN_RN_PAGE_SIZE = 30;
 
       function populateCustomerSelect(selectedEsb, selectedDest) {
         const custSel = $('rnCustomer');
@@ -1449,11 +1452,19 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
     }
 
     async function dispatchPanel() {
-      if (isTarikanSubmenu()) {
-        return await renderTarikanPanel();
-      }
-      if (isRoutingNewSubmenu() && state.activeSubmenu) {
-        return await renderRoutingNewPanel();
+      try {
+        if (isTarikanSubmenu()) {
+          return await renderTarikanPanel();
+        }
+        if (isRoutingNewSubmenu() && state.activeSubmenu) {
+          return await renderRoutingNewPanel();
+        }
+      } catch (err) {
+        $('panel').innerHTML = `
+          <h3>${escapeHtml(state.activeMenu + (state.activeSubmenu ? ' — ' + state.activeSubmenu : ''))}</h3>
+          <p style="color:#b91c1c;font-weight:600">Error render: ${escapeHtml(err && err.message ? err.message : String(err))}</p>
+        `;
+        return;
       }
       if (state.activeMenu !== 'Master') {
         const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
