@@ -72,11 +72,11 @@
     .btn-pri { background: var(--teal); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
     .toast { margin-top: 8px; font-size: 13px; color: var(--green); font-weight: 600; }
   
-    .upload-box { border: 1px solid var(--border); border-radius: 6px; padding: 12px; background: #f8fafc; margin-top: 10px; }
-    .upload-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; }
-    .upload-row > div { flex: 1 1 200px; }
-    .upload-row label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
-    .upload-row select, .upload-row input[type="file"] { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
+    .tarikan-box { border: 1px solid var(--border); border-radius: 6px; padding: 12px; background: #f8fafc; margin-top: 10px; }
+    .tarikan-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; }
+    .tarikan-grid > div { flex: 1 1 200px; }
+    .tarikan-grid label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
+    .tarikan-grid select, .tarikan-grid input[type="file"] { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
   </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -555,150 +555,158 @@
     'Product Code','Unit','Qty','Delivered Qty','Outstanding Qty','PT'
   ];
 
-  function isUploadSubmenu() {
+  function getTarikanReportType() {
     const sub = String(state.activeSubmenu || '').toLowerCase();
-    return sub.includes('pending transaction') || sub.includes('product sales') || sub.includes('produk sales');
+    if (sub.includes('pending transaction')) return 'pending';
+    if (sub.includes('product sales') || sub.includes('produk sales')) return 'sales';
+    return null;
   }
 
-  function getReportType() {
-    const sub = String(state.activeSubmenu || '').toLowerCase();
-    return (sub.includes('sales') || sub.includes('produk')) ? 'sales' : 'pending';
-  }
-
-  async function sendImportChunk(payload) {
+  async function sendTarikanChunk(body) {
     try {
       const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(body)
       });
       return await res.json();
     } catch (_) {
       return await api({
         action: 'import_report',
-        token: payload.token,
-        reportType: payload.reportType,
-        pt: payload.pt,
-        mode: payload.mode,
-        rows: JSON.stringify(payload.rows)
+        token: body.token,
+        reportType: body.reportType,
+        pt: body.pt,
+        mode: body.mode,
+        rows: JSON.stringify(body.rows)
       });
     }
   }
 
-  const baseRenderPanel = renderPanel;
+  const origRender = renderPanel;
   renderPanel = async function() {
-    if (!isUploadSubmenu()) {
-      return baseRenderPanel();
+    const reportType = getTarikanReportType();
+    if (!reportType) {
+      return origRender();
     }
 
-    const reportType = getReportType();
-    const sheetLabel = reportType === 'sales'
-      ? 'PRODUK SALES REKAPITULATION REPORT'
-      : 'PENDING TRANSACTION REPORT';
+    const sheetLabel = reportType === 'sales' ? 'TARIKAN DATA' : 'TARIKAN DATA TRANSAKSI';
 
     $('panel').innerHTML = `
       <div class="meta-row">
         <div>
           <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
-          <div style="font-size:12px;color:#64748b;margin-top:2px;">Target: <b>TARIKAN DATA SISTEM</b> → <b>${escapeHtml(sheetLabel)}</b></div>
+          <div style="font-size:12px;color:#64748b;margin-top:2px;">Data dari Sheets Tarikan: <b>${escapeHtml(sheetLabel)}</b> (menu lain tetap mengacu ke MASTER)</div>
         </div>
-        <span class="badge" id="tarikanBadge">Memuat MASTER PT...</span>
+        <span class="badge" id="tarikanBadge">Memuat...</span>
       </div>
 
-      <div class="upload-box">
-        <div class="upload-row">
+      <div class="tarikan-box">
+        <div class="tarikan-grid">
           <div>
             <label>PT (dari MASTER PT)</label>
-            <select id="ptSelect"><option value="">-- Pilih PT --</option></select>
+            <select id="tarikanPt"><option value="">-- Pilih PT --</option></select>
           </div>
           <div>
             <label>File Excel (.xlsx, .xls, .csv)</label>
-            <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" />
+            <input type="file" id="tarikanFile" accept=".xlsx,.xls,.csv" />
           </div>
           <div>
             <label>Mode Masuk</label>
-            <select id="importMode">
+            <select id="tarikanMode">
               <option value="append">Tambah ke Baris Terbawah</option>
               <option value="replace_pt">Timpa Data PT Dipilih</option>
             </select>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <button type="button" id="btnUploadTarikan" class="pill-btn" style="background:var(--green);margin-left:0" disabled>Upload ke Sheets Tarikan Data Sistem</button>
-          <span id="uploadInfo" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
+          <button type="button" id="tarikanUploadBtn" class="pill-btn" style="background:var(--green);margin-left:0" disabled>Upload ke ${escapeHtml(sheetLabel)}</button>
+          <span id="tarikanStatus" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
         </div>
       </div>
 
-      <div class="table-wrap" id="tarikanPreview">
-        <p style="font-size:13px;color:#64748b;">Pilih PT dan file Excel untuk preview sesuai kolom <b>TARIKAN DATA SISTEM</b>.</p>
+      <div class="table-wrap" id="tarikanTableWrap">
+        <p style="font-size:13px;color:#64748b;">Memuat data dari <b>${escapeHtml(sheetLabel)}</b>...</p>
       </div>
     `;
 
     let headers = DEFAULT_HEADERS.slice();
-    let rows = [];
+    let existingRows = [];
+    let uploadedRows = [];
+
+    function renderTable() {
+      const ptVal = $('tarikanPt').value;
+      const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
+      const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+      const sourceRows = uploadedRows.length > 0
+        ? uploadedRows.slice(0, 50).map(r => {
+            const copy = r.slice();
+            while (copy.length < headers.length) copy.push('');
+            if (ptVal) copy[ptIdx] = ptVal;
+            return copy;
+          })
+        : existingRows.slice(0, 50).map(r => (Array.isArray(r.values) ? r.values : r));
+
+      const tb = sourceRows.map(copy =>
+        '<tr>' + headers.map((_, i) => `<td>${escapeHtml(copy[i] ?? '')}</td>`).join('') + '</tr>'
+      ).join('');
+
+      const infoLabel = uploadedRows.length > 0
+        ? `Preview upload <b>${sourceRows.length}</b> / <b>${uploadedRows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
+        : `Data tersimpan di <b>${escapeHtml(sheetLabel)}</b> (menampilkan <b>${sourceRows.length}</b> baris awal)`;
+
+      $('tarikanTableWrap').innerHTML = `
+        <div style="font-size:12px;color:#475569;margin-bottom:6px;">${infoLabel}</div>
+        <table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>
+      `;
+      $('tarikanUploadBtn').disabled = !(ptVal && uploadedRows.length > 0);
+    }
 
     try {
       const metaRes = await api({ action: 'upload_meta', token: state.token, reportType });
       const meta = (metaRes && metaRes.ok && metaRes.meta) ? metaRes.meta : {};
       const ptList = Array.isArray(meta.ptList) && meta.ptList.length ? meta.ptList : ['OAS','HAB','BCL','IHS','HBS'];
       if (Array.isArray(meta.headers) && meta.headers.length) headers = meta.headers;
-      $('ptSelect').innerHTML = '<option value="">-- Pilih PT --</option>' +
+      if (Array.isArray(meta.previewRows)) existingRows = meta.previewRows;
+      $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option>' +
         ptList.map(pt => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('');
-      $('tarikanBadge').textContent = `${meta.rowCount ?? 0} Baris · ${headers.length} Kolom`;
+      $('tarikanBadge').textContent = `${meta.sheetName || sheetLabel} · ${meta.rowCount ?? 0} Baris`;
     } catch (_) {
-      $('ptSelect').innerHTML = '<option value="">-- Pilih PT --</option><option value="OAS">OAS</option><option value="HAB">HAB</option><option value="BCL">BCL</option><option value="IHS">IHS</option><option value="HBS">HBS</option>';
-      $('tarikanBadge').textContent = 'Default PT';
+      $('tarikanPt').innerHTML = '<option value="">-- Pilih PT --</option><option value="OAS">OAS</option><option value="HAB">HAB</option><option value="BCL">BCL</option><option value="IHS">IHS</option><option value="HBS">HBS</option>';
+      $('tarikanBadge').textContent = sheetLabel;
     }
 
-    function drawPreview() {
-      const ptVal = $('ptSelect').value;
-      const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
-      const th = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
-      const sample = rows.slice(0, 50);
-      const tb = sample.map(r => {
-        const copy = r.slice();
-        while (copy.length < headers.length) copy.push('');
-        copy[ptIdx] = ptVal || copy[ptIdx] || '';
-        return '<tr>' + copy.map(c => `<td>${escapeHtml(c ?? '')}</td>`).join('') + '</tr>';
-      }).join('');
-      $('tarikanPreview').innerHTML = `
-        <div style="font-size:12px;color:#475569;margin-bottom:6px;">Preview <b>${sample.length}</b> dari <b>${rows.length}</b> baris (PT: <b>${escapeHtml(ptVal || '-')}</b>)</div>
-        <table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>
-      `;
-      $('btnUploadTarikan').disabled = !(ptVal && rows.length > 0);
-    }
+    renderTable();
+    $('tarikanPt').onchange = renderTable;
 
-    $('ptSelect').onchange = drawPreview;
-
-    $('excelFile').onchange = async (e) => {
+    $('tarikanFile').onchange = async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file || typeof XLSX === 'undefined') return;
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array' });
       const ws = wb.Sheets[wb.SheetNames[0]];
       const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      if (!matrix || matrix.length < 2) { rows = []; drawPreview(); return; }
+      if (!matrix || matrix.length < 2) { uploadedRows = []; renderTable(); return; }
       const firstStr = matrix[0].join(' ').toLowerCase();
       const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty'))
         ? matrix.slice(1) : matrix;
-      rows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
-      $('uploadInfo').textContent = `${file.name} (${rows.length} baris)`;
-      drawPreview();
+      uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+      $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
+      renderTable();
     };
 
-    $('btnUploadTarikan').onclick = async () => {
-      const ptVal = $('ptSelect').value;
-      const modeVal = $('importMode').value;
-      if (!ptVal || !rows.length) return;
-      const btn = $('btnUploadTarikan');
+    $('tarikanUploadBtn').onclick = async () => {
+      const ptVal = $('tarikanPt').value;
+      const modeVal = $('tarikanMode').value;
+      if (!ptVal || !uploadedRows.length) return;
+      const btn = $('tarikanUploadBtn');
       btn.disabled = true;
       const chunkSize = 300;
       let total = 0;
       try {
-        for (let i = 0; i < rows.length; i += chunkSize) {
-          const chunk = rows.slice(i, i + chunkSize);
-          $('uploadInfo').textContent = `Upload ${Math.min(i + chunk.length, rows.length)} / ${rows.length} baris...`;
-          const res = await sendImportChunk({
+        for (let i = 0; i < uploadedRows.length; i += chunkSize) {
+          const chunk = uploadedRows.slice(i, i + chunkSize);
+          $('tarikanStatus').textContent = `Upload ${Math.min(i + chunk.length, uploadedRows.length)} / ${uploadedRows.length} baris...`;
+          const res = await sendTarikanChunk({
             action: 'import_report',
             token: state.token,
             reportType,
@@ -709,9 +717,16 @@
           if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
           total += Number(res.inserted || chunk.length);
         }
-        $('uploadInfo').textContent = `Selesai: ${total} baris masuk ke ${sheetLabel} (PT: ${ptVal}).`;
+        $('tarikanStatus').textContent = `Selesai: ${total} baris masuk ke ${sheetLabel} (PT: ${ptVal}).`;
+        uploadedRows = [];
+        const metaRes = await api({ action: 'upload_meta', token: state.token, reportType });
+        if (metaRes && metaRes.ok && metaRes.meta) {
+          if (Array.isArray(metaRes.meta.previewRows)) existingRows = metaRes.meta.previewRows;
+          $('tarikanBadge').textContent = `${metaRes.meta.sheetName || sheetLabel} · ${metaRes.meta.rowCount ?? 0} Baris`;
+        }
+        renderTable();
       } catch (err) {
-        $('uploadInfo').textContent = 'Error: ' + err.message;
+        $('tarikanStatus').textContent = 'Error: ' + err.message;
         btn.disabled = false;
       }
     };
