@@ -266,7 +266,7 @@
           state.currentTable = null;
           $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
-          await window.renderPanel();
+          if (typeof window.renderPanel === "function") { await window.renderPanel(); } else { renderPanel(); }
         };
       });
     }
@@ -1221,10 +1221,7 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
         selectedRowIndex = Number(rowObj.rowIndex);
         const v = rowObj.values || [];
         $('rnFormTitle').textContent = `Edit Baris #${selectedRowIndex} — ${v[3] || ''}`;
-        $('rnTglKirim').value = formatDDMMYYYY(v[0] || '').replace(/\/[A-Za-z]{3}\//, (m) => {
-          const d = new Date(v[0]);
-          return !isNaN(d.getTime()) ? `/${String(d.getMonth()+1).padStart(2,'0')}/` : m;
-        });
+        $('rnTglKirim').value = formatDDMMYYYY(v[0] || '');
         // Pastikan DD/MM/YYYY
         const rawTgl = String(v[0] || '').trim();
         if (/^\d{2}\/\d{2}\/\d{4}$/.test(rawTgl)) $('rnTglKirim').value = rawTgl;
