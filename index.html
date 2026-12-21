@@ -1376,58 +1376,6 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
       $('rnSearch').oninput = () => { currentPage = 1; renderRowsTable(); };
       $('rnPanLeft').onclick = () => { $('rnScrollBox').scrollLeft = Math.max(0, $('rnScrollBox').scrollLeft - 360); };
       $('rnPanRight').onclick = () => { $('rnScrollBox').scrollLeft = $('rnScrollBox').scrollLeft + 360); };
-
-      $('rnSaveBtn').onclick = function() {
-        if (!selectedRowIndex) {
-          $('rnStatusMsg').style.color = '#b91c1c';
-          $('rnStatusMsg').textContent = 'Klik tombol Edit pada baris yang ingin diubah terlebih dahulu.';
-          return;
-        }
-        const statusVal = $('rnStatus').value || 'NEW';
-        const rowValues = [
-          formatDDMMYYYY($('rnTglKirim').value),
-          $('rnArmada').value,
-          $('rnCustomer').value,
-          $('rnTrx').value,
-          $('rnDestination').value,
-          $('rnPt').value,
-          statusVal,
-          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart2') || {}).value || '') : '',
-          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart3') || {}).value || '') : '',
-          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart4') || {}).value || '') : '',
-          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart5') || {}).value || '') : '',
-          isNotDeliveredStatus(statusVal) ? (($('rnNotedTidakKirim') || {}).value || '') : '',
-          isClosedStatus(statusVal) ? (($('rnNotedClosed') || {}).value || '') : ''
-        ];
-
-        const payload = {
-          action: 'upsert_routing_new',
-          token: state.token,
-          rowIndex: selectedRowIndex,
-          row: JSON.stringify(rowValues)
-        };
-
-        $('rnSaveBtn').disabled = true;
-        $('rnStatusMsg').style.color = '#0f766e';
-        $('rnStatusMsg').textContent = 'Menyimpan ke ROUTING NEW...';
-
-        routingApi(payload)
-          .catch(function() { return api(payload); })
-          .then(function(res) {
-            if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
-            $('rnStatusMsg').style.color = '#0f766e';
-            $('rnStatusMsg').textContent = res.message || 'Tersimpan.';
-            return loadRoutingNew();
-          })
-          .catch(function(err) {
-            $('rnStatusMsg').style.color = '#b91c1c';
-            $('rnStatusMsg').textContent = 'Error: ' + (err && err.message ? err.message : String(err));
-          })
-          .finally(function() {
-            $('rnSaveBtn').disabled = false;
-          });
-      };
-
       await loadRoutingNew();
     };
     window.renderRoutingNewPanel = renderRoutingNewPanel;
