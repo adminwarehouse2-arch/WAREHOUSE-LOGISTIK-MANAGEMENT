@@ -875,7 +875,7 @@
 
       async function refreshTarikanMeta() {
         try {
-          const metaRes = await tarikanApi({
+          let metaRes = await tarikanApi({
             action: 'upload_meta',
             token: state.token,
             reportType,
