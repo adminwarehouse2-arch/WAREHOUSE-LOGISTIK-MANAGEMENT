@@ -204,7 +204,16 @@
     };
 
     function renderNav() {
-      const list = state.menus && state.menus.length ? state.menus : DEFAULT_MENUS;
+      const rawList = state.menus && state.menus.length ? state.menus : DEFAULT_MENUS;
+      const list = rawList.map(item => {
+        if (String(item.menu || '').trim().toLowerCase() === 'routing') {
+          const subs = Array.isArray(item.submenus) ? item.submenus.slice() : [];
+          const hasRoutingSub = subs.some(x => String(x).trim().toLowerCase() === 'routing');
+          if (!hasRoutingSub) subs.push('Routing');
+          return { ...item, submenus: subs };
+        }
+        return item;
+      });
       $('navMenu').innerHTML = list.map(item => {
         const hasSub = Array.isArray(item.submenus) && item.submenus.length > 0;
         const isOpen = Boolean(state.expandedMenus[item.menu]);
@@ -501,6 +510,7 @@
     }
 
     function renderPanel() {
+      if (typeof window.__whDispatchPanel === 'function') return window.__whDispatchPanel();
       if (state.activeMenu !== 'Master') {
         const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
         $('panel').innerHTML = `
@@ -593,9 +603,10 @@
     }
   </script>
 
+  
   <script>
   (function() {
-    const PENDING_HEADERS = [
+const PENDING_HEADERS = [
       'Transaction Number','Transaction Date','Required Date','Transaction Type',
       'Origin Code','Origin','Destination Code','Destination','Product Name',
       'Product Code','Unit','Qty','Delivered Qty','Outstanding Qty','PT'
@@ -683,10 +694,8 @@
       }
     }
 
-    const origRender = renderPanel;
-    renderPanel = async function() {
+    async function renderTarikanPanel() {
       const reportType = getTarikanReportType();
-      if (!reportType) return origRender();
 
       const isSales = reportType === 'sales';
       const primarySheetName = isSales ? 'PRODUK SALES REKAPITULATION REPORT' : 'PENDING TRANSACTION REPORT';
@@ -997,12 +1006,9 @@
         }
       };
     };
-  })();
-  </script>
+    window.renderTarikanPanel = renderTarikanPanel;
 
-  <script>
-  (function() {
-    const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 
     function isRoutingNewMenu() {
       const m = String(state.activeMenu || '').trim().toLowerCase();
@@ -1058,15 +1064,10 @@
       return u.includes('CLOSED');
     }
 
-    const prevRenderPanel = renderPanel;
-    renderPanel = async function() {
+    async function renderRoutingNewPanel() {
       const m = String(state.activeMenu || '').trim().toLowerCase();
       const s = String(state.activeSubmenu || '').trim().toLowerCase();
       const isRn = (m === 'routing' && (s === 'routing' || s.includes('routing new') || s === 'routing_new') && !s.includes('upload'));
-      if (!isRn) {
-        if (typeof prevRenderPanel === 'function') return await prevRenderPanel();
-        return;
-      }
 
       $('panel').innerHTML = `
         <div class="meta-row">
@@ -1316,12 +1317,6 @@
           }
         }
         if (!res || !res.ok) {
-          $('rnBadge').textContent = 'Error';
-          $('rnStatusMsg').style.color = '#b91c1c';
-          $('rnStatusMsg').textContent = (res && res.message) || 'Gagal memuat ROUTING NEW.';
-          return;
-        }
-        if (!res || !res.ok) {
           $('rnBadge').textContent = 'Error API';
           $('rnStatusMsg').style.color = '#b91c1c';
           $('rnStatusMsg').textContent = (res && res.message) ? res.message : (lastErr || 'Gagal memuat ROUTING NEW. Cek deployment ROUTING & MASTER.');
@@ -1438,11 +1433,63 @@
 
       await loadRoutingNew();
     };
+    window.renderRoutingNewPanel = renderRoutingNewPanel;
+
+    function isRoutingNewSubmenu() {
+      const m = String(state.activeMenu || '').trim().toLowerCase();
+      const s = String(state.activeSubmenu || '').trim().toLowerCase();
+      if (m !== 'routing') return false;
+      if (s.includes('upload')) return false;
+      return s === 'routing' || s === 'routing new' || s.includes('routing new') || s === 'routing_new' || s === '';
+    }
+
+    function isTarikanSubmenu() {
+      const sub = String(state.activeSubmenu || '').toLowerCase();
+      return sub.includes('pending transaction') || sub.includes('product sales') || sub.includes('produk sales') || sub.includes('recapitulation');
+    }
+
+    async function dispatchPanel() {
+      if (isTarikanSubmenu()) {
+        return await renderTarikanPanel();
+      }
+      if (isRoutingNewSubmenu() && state.activeSubmenu) {
+        return await renderRoutingNewPanel();
+      }
+      if (state.activeMenu !== 'Master') {
+        const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
+        $('panel').innerHTML = `
+          <h3>${escapeHtml(state.activeMenu + subText)}</h3>
+          <p>Modul ${escapeHtml(state.activeMenu + subText)} aktif dan mengikuti struktur <b>MASTER MENU</b>.</p>
+        `;
+        return;
+      }
+      if (state.currentSheet) {
+        openMasterSheet(state.currentSheet, true);
+        return;
+      }
+      const cards = state.masters.length
+        ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
+        : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
+      $('panel').innerHTML = `
+        <div class="meta-row">
+          <h3 style="margin:0">Master Data</h3>
+          <span class="badge">${state.masters.length} Sheet Master</span>
+        </div>
+        <div class="grid-masters">${cards}</div>
+      `;
+      document.querySelectorAll('.master-btn').forEach(b => {
+        b.onclick = () => openMasterSheet(b.dataset.sheet, false);
+      });
+    }
+
+    window.__whDispatchPanel = dispatchPanel;
+    window.renderPanel = dispatchPanel;
+    try { renderPanel = dispatchPanel; } catch (_) {}
+
+    if (state && state.token && isRoutingNewSubmenu() && state.activeSubmenu) {
+      dispatchPanel();
+    }
   })();
   </script>
-
 </body>
-</body>
-</html>
-
 </html>
