@@ -88,6 +88,12 @@
     .tarikan-scroll table { margin-top: 0; }
     .tarikan-scroll thead th { position: sticky; top: 0; z-index: 2; }
 
+  
+    .routing-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .routing-form-grid label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
+    .routing-form-grid input, .routing-form-grid select { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: #fff; }
+    .routing-cond-box { border: 1px dashed #0b8793; background: #f0fdfa; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -150,8 +156,10 @@
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbxBBCUAzWmp6exjnZw-zPLRmkinoYgoeM04NlafV1oMQm8lCTvvl6zCMSM1NFpDhOGS/exec';
     const TARIKAN_API_URL = API_URL;
-    const TARIKAN_STANDALONE_URL = 'https://script.google.com/macros/s/AKfycbw1NbexD0IAAvm9kHx9HFjNoYTLveel82WUNFXOR8cVquKYP4dirp8zKgwVapeT9zQ5gg/exec';
-    const USE_STANDALONE_TARIKAN = false;
+    const TARIKAN_STANDALONE_URL = 'https://script.google.com/macros/s/AKfycbw1NbexD0IAAvm9kHx9HFjNoYTlveel82WUNFXOR8cVquKYP4dirp8zKgwVapeT9zQ5gg/exec';
+    const USE_STANDALONE_TARIKAN = true;
+    const ROUTING_API_URL = 'https://script.google.com/macros/s/AKfycbz_7dfFCqXnQfjGfvGcV56yjbkIu8yUL-ZR7iCLShQgUjNLKMZ2ZsqRnKU0wvp1phax/exec';
+    function routingApi(params) { return callEndpoint(ROUTING_API_URL, params); }
     function getTarikanEndpoint() { return USE_STANDALONE_TARIKAN ? TARIKAN_STANDALONE_URL : TARIKAN_API_URL; }
 
     const DEFAULT_MENUS = [
@@ -974,6 +982,402 @@
     };
   })();
   </script>
+
+  <script>
+  (function() {
+    const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+
+    function isRoutingNewMenu() {
+      const m = String(state.activeMenu || '').trim().toLowerCase();
+      const s = String(state.activeSubmenu || '').trim().toLowerCase();
+      return m === 'routing' && s === 'routing';
+    }
+
+    function formatDDMMYYYY(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+      const dmy = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+      if (dmy) return `${dmy[1].padStart(2,'0')}/${dmy[2].padStart(2,'0')}/${dmy[3]}`;
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+      }
+      return s;
+    }
+
+    function formatDDMMMYYYY(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (/^\d{2}\/[A-Za-z]{3}\/\d{4}$/.test(s)) return s;
+      const dmy = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+      if (dmy) {
+        const mIdx = Math.max(0, Math.min(11, Number(dmy[2]) - 1));
+        return `${dmy[1].padStart(2,'0')}/${MONTHS_SHORT[mIdx]}/${dmy[3]}`;
+      }
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        return `${String(d.getDate()).padStart(2,'0')}/${MONTHS_SHORT[d.getMonth()]}/${d.getFullYear()}`;
+      }
+      return s;
+    }
+
+    function normalizeStatusKey(statusVal) {
+      return String(statusVal || '').trim().toUpperCase();
+    }
+
+    function isPartialStatus(statusVal) {
+      const u = normalizeStatusKey(statusVal);
+      return u.includes('PARTIAL');
+    }
+
+    function isNotDeliveredStatus(statusVal) {
+      const u = normalizeStatusKey(statusVal);
+      return u.includes('TIDAK TERKIRIM');
+    }
+
+    function isClosedStatus(statusVal) {
+      const u = normalizeStatusKey(statusVal);
+      return u.includes('CLOSED');
+    }
+
+    const prevRenderPanel = renderPanel;
+    renderPanel = async function() {
+      if (!isRoutingNewMenu()) return prevRenderPanel();
+
+      $('panel').innerHTML = `
+        <div class="meta-row">
+          <div>
+            <h3 style="margin:0">Routing — ROUTING NEW</h3>
+            <div style="font-size:12px;color:#64748b;margin-top:2px;">
+              Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer/Destination: <b>MASTER CUSTOMER</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
+            </div>
+          </div>
+          <span class="badge" id="rnBadge">Memuat...</span>
+        </div>
+
+        <div class="tarikan-box" id="rnEditorBox">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+            <strong id="rnFormTitle">Form Update / Edit Baris ROUTING NEW</strong>
+            <span id="rnStatusMsg" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
+          </div>
+
+          <div class="routing-form-grid">
+            <div>
+              <label>A. Tanggal Kirim (DD/MM/YYYY)</label>
+              <input type="text" id="rnTglKirim" placeholder="21/12/2026" />
+            </div>
+            <div>
+              <label>B. Armada (MASTER MENU)</label>
+              <select id="rnArmada"><option value="">-- Pilih Armada --</option></select>
+            </div>
+            <div>
+              <label>C. Customer (MASTER CUSTOMER - ESB)</label>
+              <select id="rnCustomer"><option value="">-- Pilih Customer --</option></select>
+            </div>
+            <div>
+              <label>D. Transaction Number</label>
+              <input type="text" id="rnTrx" readonly style="background:#f1f5f9" />
+            </div>
+            <div>
+              <label>E. Destination (Name Cabang)</label>
+              <select id="rnDestination"><option value="">-- Pilih Destination --</option></select>
+            </div>
+            <div>
+              <label>F. PT</label>
+              <input type="text" id="rnPt" readonly style="background:#f1f5f9" />
+            </div>
+            <div>
+              <label>G. STATUS (MASTER STATUS)</label>
+              <select id="rnStatus"></select>
+            </div>
+          </div>
+
+          <div id="rnConditionalFields" class="routing-cond-box" style="display:none;"></div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="rnSaveBtn" class="pill-btn" style="background:var(--green);margin-left:0">Simpan Perubahan ke ROUTING NEW</button>
+            <button type="button" id="rnResetBtn" class="pill-btn" style="background:#64748b;margin-left:0">Reset Form</button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;">
+          <input id="rnSearch" class="search-input" placeholder="Cari Transaction Number, Customer, Destination, Status..." />
+          <div class="pager-group">
+            <button type="button" class="pager-btn" id="rnPanLeft">← Geser Kiri</button>
+            <button type="button" class="pager-btn" id="rnPanRight">Geser Kanan →</button>
+          </div>
+        </div>
+
+        <div class="tarikan-scroll" id="rnScrollBox" style="margin-top:8px;">
+          <table><thead><tr id="rnThead"></tr></thead><tbody id="rnTbody"></tbody></table>
+        </div>
+        <div class="tarikan-pager" id="rnPager"></div>
+      `;
+
+      let meta = { headers: [], rows: [], armadaList: [], statusList: [], customers: [] };
+      let selectedRowIndex = null;
+      let currentPage = 1;
+      const PAGE_SIZE = 30;
+
+      function populateCustomerSelect(selectedEsb, selectedDest) {
+        const custSel = $('rnCustomer');
+        const destSel = $('rnDestination');
+        const customers = meta.customers || [];
+        custSel.innerHTML = '<option value="">-- Pilih Customer --</option>' +
+          customers.map(c => `<option value="${escapeHtml(c.esb)}">${escapeHtml(c.esb)}</option>`).join('');
+
+        const matchByDest = !selectedEsb && selectedDest
+          ? customers.find(c => (c.branches || []).some(b => String(b).toLowerCase() === String(selectedDest).toLowerCase()))
+          : null;
+        const effectiveEsb = selectedEsb || (matchByDest ? matchByDest.esb : '');
+        if (effectiveEsb) custSel.value = effectiveEsb;
+
+        const found = customers.find(c => String(c.esb).toLowerCase() === String(custSel.value).toLowerCase());
+        const branches = found ? found.branches : [];
+        const options = new Set(branches);
+        if (selectedDest) options.add(selectedDest);
+        destSel.innerHTML = '<option value="">-- Pilih Destination --</option>' +
+          Array.from(options).map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+        if (selectedDest) destSel.value = selectedDest;
+      }
+
+      function renderConditionalStatusInputs(statusVal, vals = []) {
+        const box = $('rnConditionalFields');
+        if (isPartialStatus(statusVal)) {
+          box.style.display = 'block';
+          box.innerHTML = `
+            <div style="font-size:12px;font-weight:700;color:#0f766e;margin-bottom:8px;">Detail Partial Pengiriman (Format: DD/MMM/YYYY)</div>
+            <div class="routing-form-grid" style="margin-bottom:0">
+              <div><label>H. Part 2</label><input type="text" id="rnPart2" placeholder="21/Des/2026" value="${escapeHtml(formatDDMMMYYYY(vals[7] || ''))}" /></div>
+              <div><label>I. Part 3</label><input type="text" id="rnPart3" placeholder="22/Des/2026" value="${escapeHtml(formatDDMMMYYYY(vals[8] || ''))}" /></div>
+              <div><label>J. Part 4</label><input type="text" id="rnPart4" placeholder="23/Des/2026" value="${escapeHtml(formatDDMMMYYYY(vals[9] || ''))}" /></div>
+              <div><label>K. Part 5</label><input type="text" id="rnPart5" placeholder="24/Des/2026" value="${escapeHtml(formatDDMMMYYYY(vals[10] || ''))}" /></div>
+            </div>
+          `;
+        } else if (isNotDeliveredStatus(statusVal)) {
+          box.style.display = 'block';
+          box.innerHTML = `
+            <div style="font-size:12px;font-weight:700;color:#b91c1c;margin-bottom:6px;">L. Noted Tidak Jadi Kirim</div>
+            <input type="text" id="rnNotedTidakKirim" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px" placeholder="Alasan tidak terkirim..." value="${escapeHtml(vals[11] || '')}" />
+          `;
+        } else if (isClosedStatus(statusVal)) {
+          box.style.display = 'block';
+          box.innerHTML = `
+            <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">M. Noted Closed</div>
+            <input type="text" id="rnNotedClosed" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px" placeholder="Catatan tutup PO / closed..." value="${escapeHtml(vals[12] || '')}" />
+          `;
+        } else {
+          box.style.display = 'none';
+          box.innerHTML = '';
+        }
+      }
+
+      function fillFormFromRow(rowObj) {
+        if (!rowObj) {
+          selectedRowIndex = null;
+          $('rnFormTitle').textContent = 'Form Update / Edit Baris ROUTING NEW';
+          $('rnTglKirim').value = '';
+          $('rnArmada').value = '';
+          populateCustomerSelect('', '');
+          $('rnTrx').value = '';
+          $('rnPt').value = '';
+          $('rnStatus').value = (meta.statusList && meta.statusList[0]) || 'NEW';
+          renderConditionalStatusInputs($('rnStatus').value, []);
+          return;
+        }
+        selectedRowIndex = Number(rowObj.rowIndex);
+        const v = rowObj.values || [];
+        $('rnFormTitle').textContent = `Edit Baris #${selectedRowIndex} — ${v[3] || ''}`;
+        $('rnTglKirim').value = formatDDMMYYYY(v[0] || '').replace(/\/[A-Za-z]{3}\//, (m) => {
+          const d = new Date(v[0]);
+          return !isNaN(d.getTime()) ? `/${String(d.getMonth()+1).padStart(2,'0')}/` : m;
+        });
+        // Pastikan DD/MM/YYYY
+        const rawTgl = String(v[0] || '').trim();
+        if (/^\d{2}\/\d{2}\/\d{4}$/.test(rawTgl)) $('rnTglKirim').value = rawTgl;
+        else if (rawTgl) $('rnTglKirim').value = formatDDMMYYYY(rawTgl);
+
+        $('rnArmada').value = String(v[1] || '').trim();
+        populateCustomerSelect(String(v[2] || '').trim(), String(v[4] || '').trim());
+        $('rnTrx').value = String(v[3] || '').trim();
+        $('rnPt').value = String(v[5] || '').trim();
+        const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
+        const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : '');
+        $('rnStatus').value = st;
+        renderConditionalStatusInputs(st, v);
+      }
+
+      function renderRowsTable() {
+        const q = ($('rnSearch') ? $('rnSearch').value : '').toLowerCase().trim();
+        const filtered = (meta.rows || []).filter(r => {
+          if (!q) return true;
+          return (r.values || []).some(c => String(c ?? '').toLowerCase().includes(q));
+        });
+
+        const headers = meta.headers && meta.headers.length ? meta.headers : [
+          'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
+          'STATUS','Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
+        ];
+        $('rnThead').innerHTML = '<th>Aksi</th>' + headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+
+        const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const start = (currentPage - 1) * PAGE_SIZE;
+        const slice = filtered.slice(start, start + PAGE_SIZE);
+
+        $('rnTbody').innerHTML = slice.map(r => {
+          const v = r.values || [];
+          const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
+          const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : '');
+          const cells = headers.map((_, i) => {
+            if (i === 6) return `<td>${escapeHtml(st)}</td>`;
+            return `<td>${escapeHtml(v[i] ?? '')}</td>`;
+          }).join('');
+          const activeCls = selectedRowIndex === Number(r.rowIndex) ? 'style="background:#ecfeff"' : '';
+          return `<tr ${activeCls}><td><button type="button" class="act-btn edit-btn rn-edit-btn" data-row="${r.rowIndex}">Edit</button></td>${cells}</tr>`;
+        }).join('') || `<tr><td colspan="${headers.length + 1}">Tidak ada data.</td></tr>`;
+
+        document.querySelectorAll('.rn-edit-btn').forEach(btn => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.row);
+            const found = (meta.rows || []).find(x => Number(x.rowIndex) === idx);
+            fillFormFromRow(found);
+            $('rnEditorBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          };
+        });
+
+        const pages = [];
+        for (let p = 1; p <= totalPages; p++) {
+          if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
+            pages.push(`<button type="button" class="pager-btn ${p === currentPage ? 'active' : ''}" data-p="${p}">${p}</button>`);
+          } else if (pages[pages.length - 1] !== '…') {
+            pages.push('…');
+          }
+        }
+
+        $('rnPager').innerHTML = `
+          <div style="font-size:12px;color:#475569">Baris ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + slice.length)} dari ${filtered.length}</div>
+          <div class="pager-group">
+            <button type="button" class="pager-btn" id="rnPrev" ${currentPage <= 1 ? 'disabled' : ''}>‹ Prev</button>
+            ${pages.join('')}
+            <button type="button" class="pager-btn" id="rnNext" ${currentPage >= totalPages ? 'disabled' : ''}>Next ›</button>
+          </div>
+        `;
+        document.querySelectorAll('#rnPager [data-p]').forEach(b => {
+          b.onclick = () => { currentPage = Number(b.dataset.p); renderRowsTable(); };
+        });
+        if ($('rnPrev')) $('rnPrev').onclick = () => { currentPage--; renderRowsTable(); };
+        if ($('rnNext')) $('rnNext').onclick = () => { currentPage++; renderRowsTable(); };
+      }
+
+      async function loadRoutingNew() {
+        let res;
+        try {
+          res = await routingApi({ action: 'routing_new_meta', token: state.token });
+        } catch (_) {
+          res = await api({ action: 'routing_new_meta', token: state.token });
+        }
+        if (!res || !res.ok) {
+          $('rnBadge').textContent = 'Error';
+          $('rnStatusMsg').style.color = '#b91c1c';
+          $('rnStatusMsg').textContent = (res && res.message) || 'Gagal memuat ROUTING NEW.';
+          return;
+        }
+        meta = res.meta || meta;
+        $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || 0} Baris`;
+
+        $('rnArmada').innerHTML = '<option value="">-- Pilih Armada --</option>' +
+          (meta.armadaList || []).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+        $('rnStatus').innerHTML = (meta.statusList || ['NEW','TERKIRIM','TIDAK TERKIRIM','PARTIAL PENGIRIMAN','CLOSED'])
+          .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+
+        populateCustomerSelect('', '');
+        renderRowsTable();
+        if (selectedRowIndex) {
+          const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
+          if (found) fillFormFromRow(found);
+        }
+      }
+
+      $('rnCustomer').onchange = () => {
+        const esb = $('rnCustomer').value;
+        const found = (meta.customers || []).find(c => String(c.esb).toLowerCase() === String(esb).toLowerCase());
+        const branches = found ? found.branches : [];
+        $('rnDestination').innerHTML = '<option value="">-- Pilih Destination --</option>' +
+          branches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+      };
+
+      $('rnStatus').onchange = () => {
+        const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
+        renderConditionalStatusInputs($('rnStatus').value, found ? found.values : []);
+      };
+
+      $('rnResetBtn').onclick = () => fillFormFromRow(null);
+      $('rnSearch').oninput = () => { currentPage = 1; renderRowsTable(); };
+      $('rnPanLeft').onclick = () => { $('rnScrollBox').scrollLeft = Math.max(0, $('rnScrollBox').scrollLeft - 360); };
+      $('rnPanRight').onclick = () => { $('rnScrollBox').scrollLeft = $('rnScrollBox').scrollLeft + 360); };
+
+      $('rnSaveBtn').onclick = async () => {
+        if (!selectedRowIndex) {
+          $('rnStatusMsg').style.color = '#b91c1c';
+          $('rnStatusMsg').textContent = 'Klik tombol Edit pada baris yang ingin diubah terlebih dahulu.';
+          return;
+        }
+        const statusVal = $('rnStatus').value || 'NEW';
+        const rowValues = [
+          formatDDMMYYYY($('rnTglKirim').value),
+          $('rnArmada').value,
+          $('rnCustomer').value,
+          $('rnTrx').value,
+          $('rnDestination').value,
+          $('rnPt').value,
+          statusVal,
+          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart2') || {}).value || '') : '',
+          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart3') || {}).value || '') : '',
+          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart4') || {}).value || '') : '',
+          isPartialStatus(statusVal) ? formatDDMMMYYYY(($('rnPart5') || {}).value || '') : '',
+          isNotDeliveredStatus(statusVal) ? (($('rnNotedTidakKirim') || {}).value || '') : '',
+          isClosedStatus(statusVal) ? (($('rnNotedClosed') || {}).value || '') : ''
+        ];
+
+        $('rnSaveBtn').disabled = true;
+        $('rnStatusMsg').style.color = '#0f766e';
+        $('rnStatusMsg').textContent = 'Menyimpan ke ROUTING NEW...';
+        try {
+          let res;
+          try {
+            res = await routingApi({
+              action: 'upsert_routing_new',
+              token: state.token,
+              rowIndex: selectedRowIndex,
+              row: JSON.stringify(rowValues)
+            });
+          } catch (_) {
+            res = await api({
+              action: 'upsert_routing_new',
+              token: state.token,
+              rowIndex: selectedRowIndex,
+              row: JSON.stringify(rowValues)
+            });
+          }
+          if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
+          $('rnStatusMsg').style.color = '#0f766e';
+          $('rnStatusMsg').textContent = res.message || 'Tersimpan.';
+          await loadRoutingNew();
+        } catch (err) {
+          $('rnStatusMsg').style.color = '#b91c1c';
+          $('rnStatusMsg').textContent = 'Error: ' + err.message;
+        } finally {
+          $('rnSaveBtn').disabled = false;
+        }
+      };
+
+      await loadRoutingNew();
+    };
+  })();
+  </script>
+
 </body>
 </body>
 </html>
