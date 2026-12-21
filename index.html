@@ -250,14 +250,14 @@
       });
 
       document.querySelectorAll('.subnav button').forEach(btn => {
-        btn.onclick = () => {
-          state.activeMenu = btn.dataset.menu;
-          state.activeSubmenu = btn.dataset.sub;
+        btn.onclick = async () => {
+          state.activeMenu = String(btn.dataset.menu || '').trim();
+          state.activeSubmenu = String(btn.dataset.sub || '').trim();
           state.currentSheet = null;
           state.currentTable = null;
           $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
-          renderPanel();
+          await renderPanel();
         };
       });
     }
@@ -306,7 +306,9 @@
         if (!res.ok) {
           fetchErr = 'HTTP ' + res.status;
         } else {
-          return await res.json();
+          const txt = await res.text();
+          try { return JSON.parse(txt); }
+          catch (_) { throw new Error('Respon bukan JSON dari ' + baseUrl + ': ' + txt.slice(0, 120)); }
         }
       } catch (e) {
         fetchErr = (e && e.message) ? e.message : 'fetch gagal';
@@ -1058,7 +1060,13 @@
 
     const prevRenderPanel = renderPanel;
     renderPanel = async function() {
-      if (!isRoutingNewMenu()) return await prevRenderPanel();
+      const m = String(state.activeMenu || '').trim().toLowerCase();
+      const s = String(state.activeSubmenu || '').trim().toLowerCase();
+      const isRn = (m === 'routing' && (s === 'routing' || s.includes('routing new') || s === 'routing_new') && !s.includes('upload'));
+      if (!isRn) {
+        if (typeof prevRenderPanel === 'function') return await prevRenderPanel();
+        return;
+      }
 
       $('panel').innerHTML = `
         <div class="meta-row">
@@ -1290,7 +1298,7 @@
         if ($('rnNext')) $('rnNext').onclick = () => { currentPage++; renderRowsTable(); };
       }
 
-      async function loadRoutingNew() {
+      async function loadRoutingNew() { if (!$('rnBadge')) return;
         let res = null;
         let lastErr = '';
         try {
@@ -1311,6 +1319,19 @@
           $('rnBadge').textContent = 'Error';
           $('rnStatusMsg').style.color = '#b91c1c';
           $('rnStatusMsg').textContent = (res && res.message) || 'Gagal memuat ROUTING NEW.';
+          return;
+        }
+        if (!res || !res.ok) {
+          $('rnBadge').textContent = 'Error API';
+          $('rnStatusMsg').style.color = '#b91c1c';
+          $('rnStatusMsg').textContent = (res && res.message) ? res.message : (lastErr || 'Gagal memuat ROUTING NEW. Cek deployment ROUTING & MASTER.');
+          if (!meta.headers || !meta.headers.length) {
+            meta.headers = [
+              'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
+              'STATUS','Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
+            ];
+          }
+          renderRowsTable();
           return;
         }
         meta = res.meta || meta;
