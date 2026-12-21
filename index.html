@@ -29,12 +29,22 @@
     .err { color: #b91c1c; font-size: 13px; margin-top: 9px; min-height: 18px; text-align: center; }
 
     .app { display: none; min-height: 100vh; }
-    .sidebar { width: 230px; background: linear-gradient(180deg, #0d9488, #0b8793); color: #fff; flex-shrink: 0; }
+    .sidebar { width: 245px; background: linear-gradient(180deg, #0d9488, #0b8793); color: #fff; flex-shrink: 0; }
     .brand { padding: 16px; font-weight: 700; border-bottom: 1px solid rgba(255,255,255,.15); display: flex; align-items: center; gap: 8px; }
     .side-logo { background: #fff; padding: 4px 8px; border-radius: 6px; font-size: 13px; font-weight: 900; letter-spacing: .03em; }
     .user-box { padding: 12px 16px; font-size: 12px; background: rgba(0,0,0,.12); }
-    .nav button { width: 100%; text-align: left; background: none; border: 0; color: #e6fffa; padding: 12px 16px; cursor: pointer; font-size: 14px; }
-    .nav button.active, .nav button:hover { background: rgba(255,255,255,.18); font-weight: 600; }
+    .nav-group { border-bottom: 1px solid rgba(255,255,255,.08); }
+    .nav-row { display: flex; align-items: center; justify-content: space-between; }
+    .nav-btn { flex: 1; text-align: left; background: none; border: 0; color: #e6fffa; padding: 12px 14px 12px 16px; cursor: pointer; font-size: 14px; }
+    .nav-btn.active, .nav-btn:hover { background: rgba(255,255,255,.18); font-weight: 600; }
+    .chev-btn { width: 38px; height: 42px; background: none; border: 0; color: #e6fffa; cursor: pointer; font-size: 12px; display: grid; place-items: center; }
+    .chev-btn:hover { background: rgba(255,255,255,.18); }
+    .chev-btn.open { transform: rotate(180deg); }
+    .subnav { display: none; background: rgba(0,0,0,.14); padding: 4px 0; }
+    .subnav.open { display: block; }
+    .subnav button { width: 100%; text-align: left; background: none; border: 0; color: #d1fae5; padding: 9px 16px 9px 30px; cursor: pointer; font-size: 13px; }
+    .subnav button:hover, .subnav button.active { background: rgba(255,255,255,.16); color: #fff; font-weight: 600; }
+
     .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
     .topbar { height: 48px; background: var(--teal); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
     .content { padding: 18px; }
@@ -48,8 +58,19 @@
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; white-space: nowrap; }
     th { background: #f1f5f9; }
-    .pill-btn { background: rgba(255,255,255,.2); color: #fff; border: 0; padding: 6px 10px; border-radius: 4px; cursor: pointer; margin-left: 6px; }
+    .pill-btn { background: rgba(255,255,255,.2); color: #fff; border: 0; padding: 6px 10px; border-radius: 4px; cursor: pointer; margin-left: 6px; font-size: 12px; font-weight: 600; }
+    .act-btn { border: 0; border-radius: 4px; padding: 5px 8px; font-size: 12px; font-weight: 600; cursor: pointer; margin-right: 4px; }
+    .edit-btn { background: #e0f2fe; color: #0369a1; }
+    .del-btn { background: #fee2e2; color: #b91c1c; }
     .search-input { width: 100%; max-width: 320px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: none; place-items: center; padding: 16px; z-index: 50; }
+    .modal-backdrop.open { display: grid; }
+    .modal-card { width: 100%; max-width: 480px; background: #fff; border-radius: 8px; padding: 20px; border: 1px solid var(--border); max-height: 88vh; overflow: auto; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .btn-sec { background: #e2e8f0; color: #1f2937; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+    .btn-pri { background: var(--teal); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+    .toast { margin-top: 8px; font-size: 13px; color: var(--green); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -86,7 +107,7 @@
         <span id="pageTitle">Routing</span>
         <div>
           <span id="syncStatus" class="badge" style="background:rgba(255,255,255,.16);color:#fff;border-color:transparent">Auto-sync: 20s</span>
-          <button id="refreshBtn" class="pill-btn">Refresh Master</button>
+          <button id="refreshBtn" class="pill-btn">Refresh</button>
           <button id="logoutBtn" class="pill-btn">Logout</button>
         </div>
       </header>
@@ -96,13 +117,53 @@
     </div>
   </div>
 
+  <div id="editModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <form id="editForm" class="modal-card">
+      <h3 id="modalTitle" style="margin-top:0">Edit Data</h3>
+      <div id="modalFields"></div>
+      <div id="modalErr" class="err" style="text-align:left"></div>
+      <div class="modal-actions">
+        <button type="button" id="cancelModal" class="btn-sec">Batal</button>
+        <button type="submit" id="saveModal" class="btn-pri">Simpan ke Sheet</button>
+      </div>
+    </form>
+  </div>
+
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbwlSh4a-NhC1UzqiOIvld1H_Q74WCyj8izx5E6d4yQMUKW8HhNrwena-yRECAmiypTf/exec';
-    const MENUS = ['Routing', 'Armada', 'Inventory', 'Stock Opname', 'Arus Kas', 'Master', 'Report'];
-    let state = { token: '', user: null, activeMenu: 'Routing', masters: [], currentSheet: null, lastSignature: '' };
+    const DEFAULT_MENUS = [
+      { menu: 'Routing', submenus: [] },
+      { menu: 'Armada', submenus: [] },
+      { menu: 'Inventory', submenus: [] },
+      { menu: 'Stock Opname', submenus: [] },
+      { menu: 'Arus Kas', submenus: [] },
+      { menu: 'Master', submenus: [] },
+      { menu: 'Report', submenus: [] }
+    ];
+
+    let state = {
+      token: '',
+      user: null,
+      activeMenu: 'Routing',
+      activeSubmenu: '',
+      menus: DEFAULT_MENUS,
+      expandedMenus: {},
+      masters: [],
+      currentSheet: null,
+      currentTable: null,
+      lastSignature: ''
+    };
     let syncTimer = null;
 
     const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(val) {
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     $('togglePw').onclick = () => {
       const input = $('loginPw');
@@ -112,21 +173,65 @@
     };
 
     function renderNav() {
-      $('navMenu').innerHTML = MENUS.map(m =>
-        `<button class="${state.activeMenu === m ? 'active' : ''}" data-menu="${m}">${m}</button>`
-      ).join('');
-      document.querySelectorAll('#navMenu button').forEach(btn => {
+      const list = state.menus && state.menus.length ? state.menus : DEFAULT_MENUS;
+      $('navMenu').innerHTML = list.map(item => {
+        const hasSub = Array.isArray(item.submenus) && item.submenus.length > 0;
+        const isOpen = Boolean(state.expandedMenus[item.menu]);
+        const isActive = state.activeMenu === item.menu && !state.activeSubmenu;
+        const subHtml = hasSub
+          ? `<div class="subnav ${isOpen ? 'open' : ''}">` +
+              item.submenus.map(sub => {
+                const subActive = state.activeMenu === item.menu && state.activeSubmenu === sub;
+                return `<button class="${subActive ? 'active' : ''}" data-menu="${escapeHtml(item.menu)}" data-sub="${escapeHtml(sub)}">${escapeHtml(sub)}</button>`;
+              }).join('') +
+            `</div>`
+          : '';
+        return `
+          <div class="nav-group">
+            <div class="nav-row">
+              <button class="nav-btn ${isActive ? 'active' : ''}" data-menu="${escapeHtml(item.menu)}">${escapeHtml(item.menu)}</button>
+              ${hasSub ? `<button type="button" class="chev-btn ${isOpen ? 'open' : ''}" data-toggle="${escapeHtml(item.menu)}" aria-label="Buka submenu">▾</button>` : ''}
+            </div>
+            ${subHtml}
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
         btn.onclick = () => {
           state.activeMenu = btn.dataset.menu;
+          state.activeSubmenu = '';
           state.currentSheet = null;
+          state.currentTable = null;
           $('pageTitle').textContent = state.activeMenu;
+          renderNav();
+          renderPanel();
+        };
+      });
+
+      document.querySelectorAll('.chev-btn').forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const key = btn.dataset.toggle;
+          state.expandedMenus[key] = !state.expandedMenus[key];
+          renderNav();
+        };
+      });
+
+      document.querySelectorAll('.subnav button').forEach(btn => {
+        btn.onclick = () => {
+          state.activeMenu = btn.dataset.menu;
+          state.activeSubmenu = btn.dataset.sub;
+          state.currentSheet = null;
+          state.currentTable = null;
+          $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
           renderPanel();
         };
       });
     }
 
-    function apiJsonp(params, timeoutMs = 12000) {
+    function apiJsonp(params, timeoutMs = 15000) {
       return new Promise((resolve, reject) => {
         const cbName = '__whCb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
         const script = document.createElement('script');
@@ -177,9 +282,12 @@
       const res = await api({ action: 'masters', token: state.token });
       if (res && res.ok) {
         const nextMasters = res.sheets || [];
-        const sig = JSON.stringify(nextMasters);
+        const nextMenus = Array.isArray(res.menus) && res.menus.length ? res.menus : DEFAULT_MENUS;
+        const sig = JSON.stringify({ nextMasters, nextMenus });
         state.masters = nextMasters;
+        state.menus = nextMenus;
         $('syncStatus').textContent = 'Sync: ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        renderNav();
         if (state.activeMenu === 'Master' && !state.currentSheet && (!silent || sig !== state.lastSignature)) {
           state.lastSignature = sig;
           renderPanel();
@@ -187,15 +295,71 @@
       }
     }
 
-    function escapeHtml(val) {
-      return String(val ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    function openEditModal(sheetName, headers, rowIndex = null, values = []) {
+      const isEdit = rowIndex !== null;
+      $('modalTitle').textContent = isEdit ? `Edit Baris #${rowIndex} — ${sheetName}` : `Tambah Data — ${sheetName}`;
+      $('modalErr').textContent = '';
+      $('modalFields').innerHTML = headers.map((h, i) => `
+        <div class="field">
+          <label>${escapeHtml(h)}</label>
+          <input name="col_${i}" value="${escapeHtml(values[i] ?? '')}" />
+        </div>
+      `).join('');
+
+      $('editForm').dataset.sheet = sheetName;
+      $('editForm').dataset.rowIndex = isEdit ? String(rowIndex) : '';
+      $('editForm').dataset.colCount = String(headers.length);
+      $('editModal').classList.add('open');
     }
 
-    async function openMasterSheet(name, silent = false) {
+    $('cancelModal').onclick = () => $('editModal').classList.remove('open');
+
+    $('editForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const sheetName = form.dataset.sheet;
+      const rowIndex = form.dataset.rowIndex ? Number(form.dataset.rowIndex) : null;
+      const colCount = Number(form.dataset.colCount || 0);
+      const rowValues = [];
+      for (let i = 0; i < colCount; i++) {
+        const input = form.querySelector(`[name="col_${i}"]`);
+        rowValues.push(input ? input.value : '');
+      }
+
+      $('saveModal').disabled = true;
+      $('modalErr').textContent = 'Menyimpan ke Google Sheet...';
+      try {
+        const res = await api({
+          action: 'upsert',
+          token: state.token,
+          name: sheetName,
+          rowIndex: rowIndex ?? '',
+          row: JSON.stringify(rowValues)
+        });
+        if (!res || !res.ok) {
+          $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan data.';
+          return;
+        }
+        $('editModal').classList.remove('open');
+        await openMasterSheet(sheetName, false, res.message || 'Tersimpan');
+      } catch (err) {
+        $('modalErr').textContent = err.message || 'Gagal menyimpan.';
+      } finally {
+        $('saveModal').disabled = false;
+      }
+    };
+
+    async function deleteRow(sheetName, rowIndex) {
+      if (!confirm(`Hapus baris #${rowIndex} dari ${sheetName}?`)) return;
+      const res = await api({ action: 'delete', token: state.token, name: sheetName, rowIndex });
+      if (!res || !res.ok) {
+        alert((res && res.message) || 'Gagal menghapus data.');
+        return;
+      }
+      await openMasterSheet(sheetName, false, res.message || 'Terhapus');
+    }
+
+    async function openMasterSheet(name, silent = false, toastMsg = '') {
       state.currentSheet = name;
       const existingSearch = $('tableSearch') ? $('tableSearch').value : '';
       if (!silent) {
@@ -207,44 +371,89 @@
         return;
       }
       const { headers = [], rows = [], totalColumns = headers.length } = res.data || {};
-      const headHtml = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+      state.currentTable = { name, headers, rows };
+
+      const headHtml = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('') + '<th>Aksi</th>';
       const renderRows = (filtered) => filtered.map(r => {
-        const cells = Array.from({ length: headers.length }, (_, i) => `<td>${escapeHtml(r[i] ?? '')}</td>`).join('');
-        return `<tr>${cells}</tr>`;
+        const rowIndex = r.rowIndex;
+        const vals = Array.isArray(r.values) ? r.values : r;
+        const cells = Array.from({ length: headers.length }, (_, i) => `<td>${escapeHtml(vals[i] ?? '')}</td>`).join('');
+        return `
+          <tr>
+            ${cells}
+            <td>
+              <button type="button" class="act-btn edit-btn" data-row="${rowIndex}">Edit</button>
+              <button type="button" class="act-btn del-btn" data-row="${rowIndex}">Hapus</button>
+            </td>
+          </tr>
+        `;
       }).join('');
 
       const qLower = existingSearch.toLowerCase();
       const initialRows = qLower
-        ? rows.filter(r => r.some(c => String(c ?? '').toLowerCase().includes(qLower)))
+        ? rows.filter(r => {
+            const vals = Array.isArray(r.values) ? r.values : r;
+            return vals.some(c => String(c ?? '').toLowerCase().includes(qLower));
+          })
         : rows;
 
       $('panel').innerHTML = `
         <div class="meta-row">
           <div>
-            <button id="backMaster" class="pill-btn" style="background:#0b8793;margin-left:0;margin-right:8px">← Kembali ke Master Data</button>
+            <button id="backMaster" class="pill-btn" style="background:#0b8793;margin-left:0;margin-right:8px">← Kembali</button>
             <strong style="font-size:17px">${escapeHtml(name)}</strong>
           </div>
-          <span class="badge">${totalColumns} Kolom · ${rows.length} Baris</span>
+          <div>
+            <span class="badge">${totalColumns} Kolom · ${rows.length} Baris</span>
+            <button id="addRowBtn" class="pill-btn" style="background:var(--green)">+ Tambah Data</button>
+          </div>
         </div>
+        ${toastMsg ? `<div class="toast">${escapeHtml(toastMsg)}</div>` : ''}
         <input id="tableSearch" class="search-input" placeholder="Cari data..." value="${escapeHtml(existingSearch)}" />
         <div class="table-wrap">
           <table><thead><tr>${headHtml}</tr></thead><tbody id="tableBody">${renderRows(initialRows)}</tbody></table>
         </div>
       `;
+
+      const bindTableActions = () => {
+        document.querySelectorAll('.edit-btn').forEach(btn => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.row);
+            const found = rows.find(x => x.rowIndex === idx);
+            openEditModal(name, headers, idx, found ? found.values : []);
+          };
+        });
+        document.querySelectorAll('.del-btn').forEach(btn => {
+          btn.onclick = () => deleteRow(name, Number(btn.dataset.row));
+        });
+      };
+
+      bindTableActions();
+
       $('backMaster').onclick = () => {
         state.currentSheet = null;
+        state.currentTable = null;
         renderPanel();
       };
+      $('addRowBtn').onclick = () => openEditModal(name, headers, null, []);
       $('tableSearch').oninput = (e) => {
         const q = e.target.value.toLowerCase();
-        const filtered = rows.filter(r => r.some(c => String(c ?? '').toLowerCase().includes(q)));
+        const filtered = rows.filter(r => {
+          const vals = Array.isArray(r.values) ? r.values : r;
+          return vals.some(c => String(c ?? '').toLowerCase().includes(q));
+        });
         $('tableBody').innerHTML = renderRows(filtered);
+        bindTableActions();
       };
     }
 
     function renderPanel() {
       if (state.activeMenu !== 'Master') {
-        $('panel').innerHTML = `<h3>${escapeHtml(state.activeMenu)}</h3><p>Modul ${escapeHtml(state.activeMenu)} siap dihubungkan ke sheet transaksi.</p>`;
+        const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
+        $('panel').innerHTML = `
+          <h3>${escapeHtml(state.activeMenu + subText)}</h3>
+          <p>Modul ${escapeHtml(state.activeMenu + subText)} aktif dan mengikuti struktur <b>MASTER MENU</b>.</p>
+        `;
         return;
       }
       if (state.currentSheet) {
@@ -271,7 +480,8 @@
       syncTimer = setInterval(async () => {
         if (!state.token) return;
         await loadMasters(true);
-        if (state.activeMenu === 'Master' && state.currentSheet) {
+        const modalOpen = $('editModal').classList.contains('open');
+        if (!modalOpen && state.activeMenu === 'Master' && state.currentSheet) {
           await openMasterSheet(state.currentSheet, true);
         }
       }, 20000);
