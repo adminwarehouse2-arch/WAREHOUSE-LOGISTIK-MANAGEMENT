@@ -91,6 +91,12 @@
     .routing-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-bottom: 12px; }
     .routing-form-grid label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
     .routing-form-grid input, .routing-form-grid select { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: #fff; }
+    .combo-wrap { position: relative; }
+    .combo-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 40; background: #fff; border: 1px solid #0b8793; border-top: 0; border-radius: 0 0 6px 6px; max-height: 240px; overflow-y: auto; box-shadow: 0 10px 24px rgba(15,23,42,.14); display: none; }
+    .combo-list.open { display: block; }
+    .combo-item { padding: 8px 10px; font-size: 13px; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+    .combo-item:hover, .combo-item.active { background: #e6fffa; color: #086770; font-weight: 600; }
+    .combo-empty { padding: 8px 10px; font-size: 12px; color: #64748b; }
     .routing-cond-box { border: 1px dashed #0b8793; background: #f0fdfa; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1070,7 +1076,7 @@
           <div>
             <h3 style="margin:0">Routing — ROUTING NEW</h3>
             <div style="font-size:12px;color:#64748b;margin-top:2px;">
-              Sheet: <b>PENDING TRANSACTION REPORT</b> (A–M) · Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer: <b>Name (MASTER CUSTOMER)</b> · Destination: <b>Read-only</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
+              Sheet: <b>PENDING TRANSACTION REPORT</b> (A–M) · Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer: <b>Searchable Name (MASTER CUSTOMER)</b> · Destination: <b>Locked / Read-only</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -1097,7 +1103,10 @@
             </div>
             <div>
               <label>C. Customer (Name - MASTER CUSTOMER)</label>
-              <select id="rnCustomer"><option value="">-- Pilih Customer --</option></select>
+              <div class="combo-wrap">
+                <input type="text" id="rnCustomer" autocomplete="off" placeholder="Ketik AEON untuk memfilter..." />
+                <div id="rnCustomerList" class="combo-list" role="listbox"></div>
+              </div>
             </div>
             <div>
               <label>D. Transaction Number</label>
@@ -1179,37 +1188,66 @@
         return list;
       }
 
-      function populateCustomerSelect(selectedNameOrEsb, selectedDest) {
-        const custSel = $('rnCustomer');
-        const destInput = $('rnDestination');
-        if (!custSel || !destInput) return;
+      let customerComboOptions = [];
+
+      function buildCustomerComboOptions(selectedNameOrEsb, selectedDest) {
         const optionsList = getCustomerOptions();
         const namesSet = new Set(optionsList.map(o => o.name.toLowerCase()));
-
         const extra = [];
-        const candidate = String(selectedNameOrEsb || selectedDest || '').trim();
+        const candidate = String(selectedNameOrEsb || '').trim();
         if (candidate && !namesSet.has(candidate.toLowerCase())) {
           extra.push({ name: candidate, dest: String(selectedDest || candidate).trim(), esb: '' });
         }
-        const merged = extra.concat(optionsList);
+        return extra.concat(optionsList);
+      }
 
-        custSel.innerHTML = '<option value="">-- Pilih Customer --</option>' +
-          merged.map(o => `<option value="${escapeHtml(o.name)}" data-dest="${escapeHtml(o.dest)}">${escapeHtml(o.name)}</option>`).join('');
+      function renderCustomerDropdown(query, keepOpen = true) {
+        const listEl = $('rnCustomerList');
+        const inputEl = $('rnCustomer');
+        if (!listEl || !inputEl) return;
+        const q = String(query || '').trim().toLowerCase();
+        const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+        const matches = terms.length
+          ? customerComboOptions.filter(o => {
+              const hay = `${o.name} ${o.esb}`.toLowerCase();
+              return terms.every(t => hay.includes(t));
+            })
+          : customerComboOptions.slice(0, 120);
+
+        if (!matches.length) {
+          listEl.innerHTML = `<div class="combo-empty">Tidak ada customer cocok untuk "${escapeHtml(query)}"</div>`;
+        } else {
+          listEl.innerHTML = matches.slice(0, 150).map(o =>
+            `<div class="combo-item" data-name="${escapeHtml(o.name)}">${escapeHtml(o.name)}</div>`
+          ).join('');
+          listEl.querySelectorAll('.combo-item').forEach(item => {
+            item.onmousedown = (e) => {
+              e.preventDefault();
+              inputEl.value = item.dataset.name || '';
+              listEl.classList.remove('open');
+            };
+          });
+        }
+        if (keepOpen) listEl.classList.add('open');
+        else listEl.classList.remove('open');
+      }
+
+      function populateCustomerSelect(selectedNameOrEsb, selectedDest) {
+        const custInput = $('rnCustomer');
+        const destInput = $('rnDestination');
+        if (!custInput || !destInput) return;
+        customerComboOptions = buildCustomerComboOptions(selectedNameOrEsb, selectedDest);
 
         let chosen = '';
-        if (selectedNameOrEsb) {
-          const exact = merged.find(o => o.name.toLowerCase() === String(selectedNameOrEsb).trim().toLowerCase());
-          if (exact) chosen = exact.name;
+        const raw = String(selectedNameOrEsb || '').trim();
+        if (raw) {
+          const exact = customerComboOptions.find(o => o.name.toLowerCase() === raw.toLowerCase());
+          chosen = exact ? exact.name : raw;
         }
-        if (!chosen && selectedDest) {
-          const byDest = merged.find(o => o.dest.toLowerCase() === String(selectedDest).trim().toLowerCase() || o.name.toLowerCase() === String(selectedDest).trim().toLowerCase());
-          if (byDest) chosen = byDest.name;
-        }
-        if (!chosen && candidate) chosen = candidate;
-
-        custSel.value = chosen;
-        const selectedOpt = custSel.options[custSel.selectedIndex];
-        destInput.value = (selectedOpt && selectedOpt.dataset.dest) || String(selectedDest || chosen || '').trim();
+        custInput.value = chosen;
+        // Destination (E) tetap terkunci/readonly & tidak ikut berubah oleh pilihan Customer
+        destInput.value = String(selectedDest || '').trim();
+        renderCustomerDropdown('', false);
       }
 
       function renderConditionalStatusInputs(statusVal, vals = []) {
@@ -1262,7 +1300,7 @@
         if ($('rnFormTitle')) $('rnFormTitle').textContent = `Edit Baris #${selectedRowIndex} — ${v[3] || ''}`;
         if ($('rnTglKirim')) $('rnTglKirim').value = formatDDMMYYYY(v[0] || '');
         if ($('rnArmada')) $('rnArmada').value = String(v[1] || '').trim();
-        populateCustomerSelect(String(v[2] || v[4] || '').trim(), String(v[4] || '').trim());
+        populateCustomerSelect(String(v[2] || '').trim(), String(v[4] || '').trim());
         if ($('rnTrx')) $('rnTrx').value = String(v[3] || '').trim();
         if ($('rnPt')) $('rnPt').value = String(v[5] || '').trim();
         const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
@@ -1398,13 +1436,16 @@
         }
       }
 
-      $('rnCustomer').onchange = () => {
-        const custSel = $('rnCustomer');
-        const destInput = $('rnDestination');
-        if (!custSel || !destInput) return;
-        const opt = custSel.options[custSel.selectedIndex];
-        destInput.value = (opt && opt.dataset.dest) || custSel.value || '';
-      };
+      if ($('rnCustomer')) {
+        $('rnCustomer').onfocus = () => renderCustomerDropdown($('rnCustomer').value, true);
+        $('rnCustomer').oninput = () => renderCustomerDropdown($('rnCustomer').value, true);
+        $('rnCustomer').onblur = () => {
+          setTimeout(() => {
+            const listEl = $('rnCustomerList');
+            if (listEl) listEl.classList.remove('open');
+          }, 140);
+        };
+      }
 
       $('rnStatus').onchange = () => {
         const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
