@@ -245,7 +245,7 @@
           state.currentTable = null;
           $('pageTitle').textContent = state.activeMenu;
           renderNav();
-          renderPanel();
+          window.renderPanel();
         };
       });
 
@@ -266,7 +266,7 @@
           state.currentTable = null;
           $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
-          await renderPanel();
+          await window.window.renderPanel();
         };
       });
     }
@@ -352,7 +352,7 @@
         renderNav();
         if (state.activeMenu === 'Master' && !state.currentSheet && (!silent || sig !== state.lastSignature)) {
           state.lastSignature = sig;
-          renderPanel();
+          window.renderPanel();
         }
       }
     }
@@ -495,7 +495,7 @@
       $('backMaster').onclick = () => {
         state.currentSheet = null;
         state.currentTable = null;
-        renderPanel();
+        window.renderPanel();
       };
       $('addRowBtn').onclick = () => openEditModal(name, headers, null, []);
       $('tableSearch').oninput = (e) => {
@@ -576,7 +576,7 @@
       $('appView').style.display = 'flex';
       $('userInfo').innerHTML = `<b>${escapeHtml(state.user.id)}</b><br>${escapeHtml(state.user.bagian)}`;
       renderNav();
-      renderPanel();
+      Promise.resolve(window.renderPanel()).catch(e => { console.error(e); });
       loadMasters(false);
       startAutoSync();
     }
@@ -1253,10 +1253,10 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt
         ];
         $('rnThead').innerHTML = '<th>Aksi</th>' + headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
 
-        const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+        const totalPages = Math.max(1, Math.ceil(filtered.length / RN_PAGE_SIZE));
         if (currentPage > totalPages) currentPage = totalPages;
-        const start = (currentPage - 1) * PAGE_SIZE;
-        const slice = filtered.slice(start, start + PAGE_SIZE);
+        const start = (currentPage - 1) * RN_PAGE_SIZE;
+        const slice = filtered.slice(start, start + RN_PAGE_SIZE);
 
         $('rnTbody').innerHTML = slice.map(r => {
           const v = r.values || [];
