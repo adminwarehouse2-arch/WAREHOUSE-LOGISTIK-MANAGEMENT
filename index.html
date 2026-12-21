@@ -71,6 +71,16 @@
     .btn-sec { background: #e2e8f0; color: #1f2937; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
     .btn-pri { background: var(--teal); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
     .toast { margin-top: 8px; font-size: 13px; color: var(--green); font-weight: 600; }
+  
+    .perm-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; padding: 10px; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; }
+    .perm-toolbar input { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; min-width: 220px; }
+    .perm-chk { width: 16px; height: 16px; cursor: pointer; accent-color: var(--green); }
+    .perm-cell { text-align: center !important; }
+    .perm-summary { font-size: 11px; color: #0f766e; background: #f0fdfa; border: 1px solid #99f6e4; padding: 2px 7px; border-radius: 999px; font-weight: 700; }
+    .btn-save-chk { background: #0b8793; color: #fff; border: 0; border-radius: 5px; padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .btn-save-chk:hover { background: #086770; }
+    .nav-btn.locked, .sub-locked { opacity: .45; }
+
   </style>
 </head>
 <body>
@@ -539,5 +549,258 @@
       startApp();
     }
   </script>
+
+<script>
+(function() {
+  const isChecked = (v) => {
+    if (v === true || v === 1) return true;
+    const s = String(v ?? '').trim().toLowerCase();
+    return ['true','1','yes','y','ya','ok','check','checked','v','✓','✔','x'].includes(s);
+  };
+  const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+  function getUserPerms() {
+    const u = state.user || {};
+    return {
+      isSuperAdmin: Boolean(u.isSuperAdmin || String(u.id || '').toUpperCase() === 'ADMIN'),
+      perms: Array.isArray(u.permissions) ? u.permissions : []
+    };
+  }
+
+  function canAccessKey(key) {
+    const { isSuperAdmin, perms } = getUserPerms();
+    if (isSuperAdmin) return true;
+    if (!perms.length) return false;
+    const nk = norm(key);
+    if (!nk) return false;
+    return perms.some(p => {
+      const np = norm(p);
+      return np === nk || np.startsWith(nk + '.') || np.startsWith(nk + ' ');
+    });
+  }
+
+  const origRenderNav = window.renderNav;
+  window.renderNav = function() {
+    if (typeof origRenderNav === 'function') origRenderNav();
+    const { isSuperAdmin, perms } = getUserPerms();
+    if (isSuperAdmin || !perms.length) return;
+    document.querySelectorAll('#navMenu .nav-btn').forEach(btn => {
+      const menuName = btn.dataset.menu;
+      if (menuName && !canAccessKey(menuName)) {
+        btn.style.display = 'none';
+      }
+    });
+    document.querySelectorAll('#navMenu .sub-menu button').forEach(btn => {
+      const menuName = btn.dataset.menu;
+      const subName = btn.dataset.sub;
+      const allowed = canAccessKey(menuName) || canAccessKey(subName) || canAccessKey(`${menuName}.${subName}`);
+      if (!allowed) btn.style.display = 'none';
+    });
+  };
+
+  const origOpenEditModal = window.openEditModal;
+  window.openEditModal = function(sheetName, headers, rowIndex = null, values = []) {
+    if (String(sheetName).toUpperCase() !== 'MASTER ADMIN') {
+      return origOpenEditModal(sheetName, headers, rowIndex, values);
+    }
+    const isEdit = rowIndex !== null && rowIndex !== undefined;
+    $('modalTitle').textContent = isEdit ? `Edit Ceklis Akses #${rowIndex} — ${sheetName}` : `Tambah User — ${sheetName}`;
+    $('modalErr').textContent = '';
+
+    const baseFields = headers.slice(0, 3).map((h, i) => `
+      <div class="field">
+        <label>${escapeHtml(h)}</label>
+        <input name="f_${i}" value="${escapeHtml(values[i] ?? '')}" ${i === 0 ? 'required' : ''} />
+      </div>
+    `).join('');
+
+    const permItems = headers.slice(3).map((h, idx) => {
+      const colIdx = idx + 3;
+      const checked = isChecked(values[colIdx]) ? 'checked' : '';
+      return `
+        <label style="display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;background:#f8fafc;cursor:pointer;">
+          <input type="checkbox" class="perm-chk" data-col="${colIdx}" ${checked} />
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(h)}">${escapeHtml(h)}</span>
+        </label>
+      `;
+    }).join('');
+
+    $('modalFields').innerHTML = `
+      ${baseFields}
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:12px;">Ceklis Hak Akses Kolom (${headers.slice(3).length})</strong>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="chkAllBtn" class="btn-sec" style="padding:4px 8px;font-size:11px;">Pilih Semua</button>
+          <button type="button" id="unchkAllBtn" class="btn-sec" style="padding:4px 8px;font-size:11px;">Hapus Semua</button>
+        </div>
+      </div>
+      <input id="modalPermFilter" placeholder="Cari nama kolom/akses..." style="width:100%;margin:6px 0 8px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
+      <div id="modalPermGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;max-height:260px;overflow:auto;padding-right:2px;">
+        ${permItems}
+      </div>
+    `;
+
+    $('chkAllBtn').onclick = () => {
+      document.querySelectorAll('#modalPermGrid label').forEach(lbl => {
+        if (lbl.style.display !== 'none') lbl.querySelector('input').checked = true;
+      });
+    };
+    $('unchkAllBtn').onclick = () => {
+      document.querySelectorAll('#modalPermGrid label').forEach(lbl => {
+        if (lbl.style.display !== 'none') lbl.querySelector('input').checked = false;
+      });
+    };
+    $('modalPermFilter').oninput = (e) => {
+      const q = norm(e.target.value);
+      document.querySelectorAll('#modalPermGrid label').forEach(lbl => {
+        const txt = norm(lbl.textContent);
+        lbl.style.display = (!q || txt.includes(q)) ? 'flex' : 'none';
+      });
+    };
+
+    $('editModal').classList.add('open');
+    $('cancelModal').onclick = () => $('editModal').classList.remove('open');
+
+    $('editForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const rowValues = new Array(headers.length).fill('');
+      for (let i = 0; i < 3; i++) {
+        const inp = $('modalFields').querySelector(`[name="f_${i}"]`);
+        rowValues[i] = inp ? inp.value : '';
+      }
+      document.querySelectorAll('#modalPermGrid input[type="checkbox"]').forEach(chk => {
+        const c = Number(chk.dataset.col);
+        rowValues[c] = chk.checked ? true : false;
+      });
+      $('saveModal').disabled = true;
+      $('modalErr').textContent = 'Menyimpan ceklis akses ke Google Sheet...';
+      try {
+        const res = await api({
+          action: 'upsert',
+          token: state.token,
+          name: sheetName,
+          rowIndex: isEdit ? rowIndex : '',
+          row: JSON.stringify(rowValues)
+        });
+        if (!res || !res.ok) {
+          $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan data.';
+          $('saveModal').disabled = false;
+          return;
+        }
+        $('editModal').classList.remove('open');
+        await openMasterSheet(sheetName, false, res.message || 'Ceklis tersimpan');
+      } catch (err) {
+        $('modalErr').textContent = err.message || 'Gagal menyimpan.';
+      } finally {
+        $('saveModal').disabled = false;
+      }
+    };
+  };
+
+  const origOpenMasterSheet = window.openMasterSheet;
+  window.openMasterSheet = async function(name, silent = false, toastMsg = '') {
+    await origOpenMasterSheet(name, silent, toastMsg);
+    if (String(name).toUpperCase() !== 'MASTER ADMIN') return;
+
+    const wrap = $('panel');
+    const table = wrap ? wrap.querySelector('table') : null;
+    if (!table) return;
+
+    const ths = Array.from(table.querySelectorAll('thead th'));
+    const headers = ths.map(th => th.textContent.trim());
+    if (headers.length <= 3) return;
+
+    if (!wrap.querySelector('.perm-toolbar')) {
+      const bar = document.createElement('div');
+      bar.className = 'perm-toolbar';
+      bar.innerHTML = `
+        <input id="permColSearch" placeholder="Filter kolom akses (mis. Routing, Armada)..." />
+        <span class="perm-summary" id="permColCount">${headers.length - 3} Kolom Akses</span>
+        <span style="font-size:12px;color:#475569;">Klik langsung ceklis di tabel lalu tekan <b>Simpan Ceklis</b> pada baris user.</span>
+      `;
+      table.parentNode.insertBefore(bar, table);
+
+      const filterFn = () => {
+        const q = norm($('permColSearch').value);
+        let visibleCols = 0;
+        table.querySelectorAll('tr').forEach((tr, rIdx) => {
+          const cells = Array.from(tr.children);
+          cells.forEach((cell, cIdx) => {
+            if (cIdx < 3 || cIdx === cells.length - 1) return;
+            const hText = norm(headers[cIdx] || '');
+            const show = !q || hText.includes(q);
+            cell.style.display = show ? '' : 'none';
+            if (rIdx === 0 && show) visibleCols++;
+          });
+        });
+        $('permColCount').textContent = `${visibleCols} / ${headers.length - 3} Kolom Akses`;
+      };
+      $('permColSearch').oninput = filterFn;
+    }
+
+    // Add "Simpan Ceklis" header if missing
+    const headRow = table.querySelector('thead tr');
+    if (headRow && !headRow.querySelector('.th-save-chk')) {
+      const th = document.createElement('th');
+      th.className = 'th-save-chk';
+      th.textContent = 'Simpan Ceklis';
+      headRow.insertBefore(th, headRow.lastElementChild);
+    }
+
+    // Convert permission cells into checkboxes
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      const tds = Array.from(tr.children);
+      if (!tds.length || tr.dataset.chkReady === '1') return;
+      tr.dataset.chkReady = '1';
+      const rowIdx = Number(tr.dataset.rowIndex || 0);
+      const actionTd = tds[tds.length - 1];
+
+      for (let c = 3; c < tds.length - 1; c++) {
+        const td = tds[c];
+        const checked = isChecked(td.textContent);
+        td.classList.add('perm-cell');
+        td.innerHTML = `<input type="checkbox" class="perm-chk" data-col="${c}" ${checked ? 'checked' : ''} />`;
+      }
+
+      const saveTd = document.createElement('td');
+      saveTd.className = 'perm-cell';
+      saveTd.innerHTML = `<button type="button" class="btn-save-chk">Simpan Ceklis</button>`;
+      saveTd.querySelector('button').onclick = async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = '...';
+        const rowValues = [];
+        const curTds = Array.from(tr.children);
+        for (let c = 0; c < headers.length; c++) {
+          if (c < 3) {
+            rowValues.push(curTds[c] ? curTds[c].textContent.trim() : '');
+          } else {
+            const chk = curTds[c] ? curTds[c].querySelector('input[type="checkbox"]') : null;
+            rowValues.push(chk ? chk.checked : false);
+          }
+        }
+        try {
+          const res = await api({
+            action: 'upsert',
+            token: state.token,
+            name: 'MASTER ADMIN',
+            rowIndex: rowIdx || '',
+            row: JSON.stringify(rowValues)
+          });
+          if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan');
+          btn.textContent = 'Tersimpan';
+          setTimeout(() => { btn.textContent = 'Simpan Ceklis'; btn.disabled = false; }, 1500);
+        } catch (err) {
+          alert(err.message || 'Gagal menyimpan ceklis.');
+          btn.textContent = 'Simpan Ceklis';
+          btn.disabled = false;
+        }
+      };
+      tr.insertBefore(saveTd, actionTd);
+    });
+  };
+})();
+</script>
+
 </body>
 </html>
