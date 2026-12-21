@@ -342,7 +342,7 @@
       });
     }
 
-    function apiJsonpTo(baseUrl, params, timeoutMs = 15000) {
+    function apiJsonpTo(baseUrl, params, timeoutMs = 8000) {
       return new Promise((resolve, reject) => {
         const cbName = '__whCb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
         const script = document.createElement('script');
@@ -380,7 +380,7 @@
         const url = new URL(baseUrl);
         Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 9000);
+        const timer = setTimeout(() => controller.abort(), 4500);
         const res = await fetch(url.toString(), { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timer);
         if (!res.ok) {
@@ -1057,7 +1057,7 @@
         if (!ptVal || !uploadedRows.length) return;
         const btn = $('tarikanUploadBtn');
         btn.disabled = true;
-        const chunkSize = 300;
+        const chunkSize = 600;
         let total = 0;
         try {
           for (let i = 0; i < uploadedRows.length; i += chunkSize) {
@@ -1364,12 +1364,26 @@
         const counts = {};
         rows.forEach(r => {
           const st = getEffectiveStatus(r.values || []);
-          counts[st] = (counts[st] || 0) + 1;
+          const stKey = st.toUpperCase(); counts[stKey] = (counts[stKey] || 0) + 1;
         });
 
-        const orderedKeys = ['NEW', 'PROSES', 'PARTIAL PENGIRIMAN', 'TIDAK TERKIRIM', 'TERKIRIM', 'CLOSED'];
-        const extraKeys = Object.keys(counts).filter(k => !orderedKeys.includes(k));
-        const allKeys = orderedKeys.concat(extraKeys).filter(k => counts[k] || ['NEW', 'PROSES', 'TERKIRIM', 'CLOSED'].includes(k));
+        const masterStatuses = Array.isArray(meta.statusList) && meta.statusList.length
+          ? meta.statusList.map(s => String(s || '').trim()).filter(Boolean)
+          : ['NEW', 'TERKIRIM', 'TIDAK TERKIRIM', 'PARTIAL PENGIRIMAN', 'CLOSED', 'PROSES'];
+        const seenSt = new Set();
+        const allKeys = [];
+        masterStatuses.forEach(s => {
+          const up = s.toUpperCase();
+          if (up === 'NAME' || seenSt.has(up)) return;
+          seenSt.add(up);
+          allKeys.push(s);
+        });
+        Object.keys(counts).forEach(k => {
+          const up = String(k || '').trim().toUpperCase();
+          if (!up || up === 'KOSONG' || seenSt.has(up)) return;
+          seenSt.add(up);
+          allKeys.push(k);
+        });
 
         const newCnt = counts['NEW'] || 0;
         const prosesCnt = counts['PROSES'] || 0;
@@ -1442,7 +1456,7 @@
         const filtered = (meta.rows || []).filter(r => {
           const v = r.values || [];
           const effStatus = getEffectiveStatus(v);
-          if (activeStatusFilter !== 'ALL' && effStatus !== activeStatusFilter) return false;
+          if (activeStatusFilter !== 'ALL' && effStatus.toUpperCase() !== String(activeStatusFilter).toUpperCase()) return false;
 
           for (let i = 0; i < headers.length; i++) {
             const fVal = String(colFilters[i] || '').trim().toLowerCase();
@@ -1507,8 +1521,45 @@
         }
       }
 
-      async function loadRoutingNew() {
+      const RN_CACHE_KEY = 'wh_rn_meta_cache_v1';
+      function applyMetaToUi(nextMeta) {
+        meta = nextMeta || meta;
+        if ($('rnBadge')) $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || (meta.rows || []).length} Baris`;
+        if ($('rnReloadBtn')) $('rnReloadBtn').onclick = () => loadRoutingNew(true);
+        if ($('rnArmada')) {
+          $('rnArmada').innerHTML = '<option value="">-- Pilih Armada --</option>' +
+            (meta.armadaList || []).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+        }
+        if ($('rnStatus')) {
+          const stOpts = (meta.statusList && meta.statusList.length)
+            ? meta.statusList
+            : ['NEW','TERKIRIM','TIDAK TERKIRIM','PARTIAL PENGIRIMAN','CLOSED','PROSES'];
+          $('rnStatus').innerHTML = stOpts.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+        }
+        populateCustomerSelect('', '');
+        renderDashboardAndReminder();
+        renderFilterInputs(meta.headers && meta.headers.length ? meta.headers : defaultHeaders);
+        renderRowsTable();
+        if (selectedRowIndex) {
+          const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
+          if (found) fillFormFromRow(found, false);
+        }
+      }
+
+      async function loadRoutingNew(forceFresh = false) {
         if (!$('rnBadge')) return;
+        if (!forceFresh) {
+          try {
+            const cached = sessionStorage.getItem(RN_CACHE_KEY);
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (parsed && Array.isArray(parsed.rows)) {
+                applyMetaToUi(parsed);
+                if ($('rnBadge')) $('rnBadge').textContent = `${parsed.sheetName || 'ROUTING NEW'} · ${parsed.rowCount || parsed.rows.length} Baris (Sync...)`;
+              }
+            }
+          } catch (_) {}
+        }
         let res = null;
         let lastErr = '';
         try {
@@ -1534,27 +1585,8 @@
           renderRowsTable();
           return;
         }
-        meta = res.meta || meta;
-        if ($('rnBadge')) $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || 0} Baris`;
-        if ($('rnReloadBtn')) $('rnReloadBtn').onclick = () => loadRoutingNew();
-
-        if ($('rnArmada')) {
-          $('rnArmada').innerHTML = '<option value="">-- Pilih Armada --</option>' +
-            (meta.armadaList || []).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
-        }
-        if ($('rnStatus')) {
-          $('rnStatus').innerHTML = (meta.statusList || ['NEW','TERKIRIM','TIDAK TERKIRIM','PARTIAL PENGIRIMAN','CLOSED'])
-            .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-        }
-
-        populateCustomerSelect('', '');
-        renderDashboardAndReminder();
-        renderFilterInputs(meta.headers && meta.headers.length ? meta.headers : defaultHeaders);
-        renderRowsTable();
-        if (selectedRowIndex) {
-          const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
-          if (found) fillFormFromRow(found, false);
-        }
+        try { sessionStorage.setItem(RN_CACHE_KEY, JSON.stringify(res.meta || {})); } catch (_) {}
+        applyMetaToUi(res.meta || meta);
       }
 
       if ($('rnCloseModalBtn')) $('rnCloseModalBtn').onclick = closeRnModal;
@@ -1653,15 +1685,30 @@
           $('rnSaveBtn').disabled = true;
           setRnStatus('Menyimpan ke ROUTING NEW...', '#0f766e');
 
+          // Optimistic UI update (no pending/delay on screen)
+          const targetRow = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
+          const prevVals = targetRow ? targetRow.values.slice() : null;
+          if (targetRow) {
+            targetRow.values = rowValues.slice();
+            try { sessionStorage.setItem(RN_CACHE_KEY, JSON.stringify(meta)); } catch (_) {}
+            renderDashboardAndReminder();
+            renderRowsTable();
+          }
+          closeRnModal();
+
           routingApi(payload)
             .catch(function() { return api(payload); })
             .then(function(res) {
               if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
-              setRnStatus(res.message || 'Tersimpan.', '#0f766e');
-              closeRnModal();
-              return loadRoutingNew();
+              loadRoutingNew(true);
             })
             .catch(function(err) {
+              if (targetRow && prevVals) {
+                targetRow.values = prevVals;
+                renderDashboardAndReminder();
+                renderRowsTable();
+              }
+              openRnModal();
               setRnStatus('Error: ' + (err && err.message ? err.message : String(err)), '#b91c1c');
             })
             .finally(function() {
