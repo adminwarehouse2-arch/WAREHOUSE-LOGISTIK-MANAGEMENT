@@ -1005,7 +1005,7 @@
     function isRoutingNewMenu() {
       const m = String(state.activeMenu || '').trim().toLowerCase();
       const s = String(state.activeSubmenu || '').trim().toLowerCase();
-      return m === 'routing' && (s === 'routing' || s === 'routing new' || s.includes('routing new'));
+      return m === 'routing' && (s === 'routing' || s === 'routing new' || s.includes('routing new') || s === 'routing_new');
     }
 
     function formatDDMMYYYY(raw) {
@@ -1058,18 +1058,22 @@
 
     const prevRenderPanel = renderPanel;
     renderPanel = async function() {
-      if (!isRoutingNewMenu()) return prevRenderPanel();
+      if (!isRoutingNewMenu()) return await prevRenderPanel();
 
       $('panel').innerHTML = `
         <div class="meta-row">
           <div>
             <h3 style="margin:0">Routing — ROUTING NEW</h3>
             <div style="font-size:12px;color:#64748b;margin-top:2px;">
-              Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer/Destination: <b>MASTER CUSTOMER</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
+              Sheet: <b>PENDING TRANSACTION REPORT</b> (A–M) · Tanggal Kirim: <b>DD/MM/YYYY</b> · Armada: <b>MASTER MENU</b> · Customer/Destination: <b>MASTER CUSTOMER</b> · Status: <b>MASTER STATUS</b> · Partial: <b>DD/MMM/YYYY</b>
             </div>
           </div>
-          <span class="badge" id="rnBadge">Memuat...</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="badge" id="rnBadge">Memuat...</span>
+            <button type="button" id="rnReloadBtn" class="pager-btn">Muat Ulang</button>
+          </div>
         </div>
+        <div id="rnSummaryBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
 
         <div class="tarikan-box" id="rnEditorBox">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
@@ -1287,11 +1291,21 @@
       }
 
       async function loadRoutingNew() {
-        let res;
+        let res = null;
+        let lastErr = '';
         try {
           res = await routingApi({ action: 'routing_new_meta', token: state.token });
-        } catch (_) {
-          res = await api({ action: 'routing_new_meta', token: state.token });
+        } catch (err1) {
+          lastErr = (err1 && err1.message) ? err1.message : 'ROUTING endpoint gagal';
+        }
+        if (!res || !res.ok) {
+          try {
+            const fbRes = await api({ action: 'routing_new_meta', token: state.token });
+            if (fbRes && fbRes.ok) res = fbRes;
+            else if (!res) res = fbRes;
+          } catch (err2) {
+            lastErr = lastErr || ((err2 && err2.message) ? err2.message : 'MASTER endpoint gagal');
+          }
         }
         if (!res || !res.ok) {
           $('rnBadge').textContent = 'Error';
@@ -1301,6 +1315,19 @@
         }
         meta = res.meta || meta;
         $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || 0} Baris`;
+        if ($('rnReloadBtn')) $('rnReloadBtn').onclick = () => loadRoutingNew();
+        const counts = {};
+        (meta.rows || []).forEach(r => {
+          const v = r.values || [];
+          const hasDEF = String(v[3] || '').trim() || String(v[4] || '').trim() || String(v[5] || '').trim();
+          const st = String(v[6] || '').trim() || (hasDEF ? 'NEW' : 'KOSONG');
+          counts[st] = (counts[st] || 0) + 1;
+        });
+        if ($('rnSummaryBar')) {
+          $('rnSummaryBar').innerHTML = Object.entries(counts)
+            .map(([k, n]) => `<span class="badge" style="background:#f1f5f9;color:#0f172a;border-color:#cbd5e1">${escapeHtml(k)}: ${n}</span>`)
+            .join('');
+        }
 
         $('rnArmada').innerHTML = '<option value="">-- Pilih Armada --</option>' +
           (meta.armadaList || []).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
