@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230b8793%22/><text x=%2216%22 y=%2222%22 font-size=%2214%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%23fff%22>GR</text></svg>" />
   <title>GREEN REBEL — WH System</title>
   <style>
     :root { --teal: #0b8793; --teal-dark: #086770; --green: #16a34a; --bg: #f4f6f8; --border: #dce3e8; }
@@ -2083,8 +2084,8 @@
         if ($id('invB1')) $id('invB1').onclick=()=>openInForm('BARCODE',loadRows);
         if ($id('invB2')) $id('invB2').onclick=()=>openInForm('MAKE',loadRows);
       }
-      if ($id('invL')) $id('invL').onclick=()=>{ const b=$id('invSc'); if(b) b.scrollLeft=Math.max(0,b.scrollLeft-360); };
-      if ($id('invR')) $id('invR').onclick=()=>{ const b=$id('invSc'); if(b) b.scrollLeft=b.scrollLeft+360); };
+      if ($id('invL')) $id('invL').onclick=()=>{ const b=$id('invSc'); if(b){ b.scrollLeft=Math.max(0,b.scrollLeft-360); } };
+      if ($id('invR')) $id('invR').onclick=()=>{ const b=$id('invSc'); if(b){ b.scrollLeft=b.scrollLeft+360; } };
       await loadRows();
     };
   })();
