@@ -98,7 +98,7 @@
     .combo-item:hover, .combo-item.active { background: #e6fffa; color: #086770; font-weight: 600; }
     .combo-empty { padding: 8px 10px; font-size: 12px; color: #64748b; }
     .routing-cond-box { border: 1px dashed #0b8793; background: #f0fdfa; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
-  
+
     .rn-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.5); display: none; place-items: center; padding: 16px; z-index: 60; }
     .rn-modal-backdrop.open { display: grid; }
     .rn-modal-card { width: 100%; max-width: 920px; background: #fff; border-radius: 10px; padding: 20px; border: 1px solid var(--border); max-height: 90vh; overflow: auto; box-shadow: 0 16px 40px rgba(15,23,42,.22); }
@@ -178,12 +178,11 @@
     </form>
   </div>
 
-
   <div id="rnEditModal" class="rn-modal-backdrop" role="dialog" aria-modal="true">
     <div class="rn-modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
         <strong id="rnFormTitle" style="font-size:16px;">Form Update / Edit Baris ROUTING NEW</strong>
-        <button type="button" id="rnCloseModalBtn" class="btn-sec" style="padding:5px 10px;font-size:12px;">✕ Tutup</button>
+        <button type="button" id="rnCloseModalBtn" class="btn-sec" style="padding:5px 10px;font-size:12px;">&#10005; Tutup</button>
       </div>
       <div id="rnStatusMsg" style="font-size:12px;font-weight:600;color:#0f766e;margin-bottom:8px;"></div>
 
@@ -234,7 +233,7 @@
     <div class="rn-modal-card" style="max-width:860px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
         <strong id="invModalTitle" style="font-size:16px;">Form Inventory</strong>
-        <button type="button" id="invCloseModalBtn" class="btn-sec" style="padding:5px 10px;font-size:12px;">✕ Tutup</button>
+        <button type="button" id="invCloseModalBtn" class="btn-sec" style="padding:5px 10px;font-size:12px;">&#10005; Tutup</button>
       </div>
       <div id="invModalErr" class="err" style="text-align:left;margin-bottom:8px;"></div>
       <div id="invModalBody"></div>
@@ -290,6 +289,13 @@
         .replace(/"/g, '&quot;');
     }
 
+    // Helper aman untuk set innerHTML agar tidak pernah melempar "Cannot set properties of null"
+    function setHtml(id, html) {
+      const el = $(id);
+      if (el) el.innerHTML = html;
+      return el;
+    }
+
     $('togglePw').onclick = () => {
       const input = $('loginPw');
       const isHidden = input.type === 'password';
@@ -308,7 +314,7 @@
         }
         return item;
       });
-      $('navMenu').innerHTML = list.map(item => {
+      setHtml('navMenu', list.map(item => {
         const hasSub = Array.isArray(item.submenus) && item.submenus.length > 0;
         const isOpen = Boolean(state.expandedMenus[item.menu]);
         const isActive = state.activeMenu === item.menu && !state.activeSubmenu;
@@ -324,12 +330,12 @@
           <div class="nav-group">
             <div class="nav-row">
               <button class="nav-btn ${isActive ? 'active' : ''}" data-menu="${escapeHtml(item.menu)}">${escapeHtml(item.menu)}</button>
-              ${hasSub ? `<button type="button" class="chev-btn ${isOpen ? 'open' : ''}" data-toggle="${escapeHtml(item.menu)}" aria-label="Buka submenu">▾</button>` : ''}
+              ${hasSub ? `<button type="button" class="chev-btn ${isOpen ? 'open' : ''}" data-toggle="${escapeHtml(item.menu)}" aria-label="Buka submenu">&#9662;</button>` : ''}
             </div>
             ${subHtml}
           </div>
         `;
-      }).join('');
+      }).join(''));
 
       document.querySelectorAll('.nav-btn').forEach(btn => {
         btn.onclick = () => {
@@ -337,7 +343,7 @@
           state.activeSubmenu = '';
           state.currentSheet = null;
           state.currentTable = null;
-          $('pageTitle').textContent = state.activeMenu;
+          if ($('pageTitle')) $('pageTitle').textContent = state.activeMenu;
           renderNav();
           Promise.resolve(window.renderPanel()).catch(e => console.error(e));
         };
@@ -358,7 +364,7 @@
           state.activeSubmenu = String(btn.dataset.sub || '').trim();
           state.currentSheet = null;
           state.currentTable = null;
-          $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
+          if ($('pageTitle')) $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
           if (typeof window.renderPanel === 'function') { await window.renderPanel(); } else { renderPanel(); }
         };
@@ -461,8 +467,8 @@
           rowValues.push(input ? input.value : '');
         }
 
-        $('saveModal').disabled = true;
-        $('modalErr').textContent = 'Menyimpan ke Google Sheet...';
+        if ($('saveModal')) $('saveModal').disabled = true;
+        if ($('modalErr')) $('modalErr').textContent = 'Menyimpan ke Google Sheet...';
         try {
           const res = await api({
             action: 'upsert',
@@ -472,36 +478,38 @@
             row: JSON.stringify(rowValues)
           });
           if (!res || !res.ok) {
-            $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan data.';
+            if ($('modalErr')) $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan data.';
             return;
           }
-          $('editModal').classList.remove('open');
+          if ($('editModal')) $('editModal').classList.remove('open');
           await openMasterSheet(sheetName, false, res.message || 'Tersimpan');
         } catch (err) {
-          $('modalErr').textContent = err.message || 'Gagal menyimpan.';
+          if ($('modalErr')) $('modalErr').textContent = err.message || 'Gagal menyimpan.';
         } finally {
-          $('saveModal').disabled = false;
+          if ($('saveModal')) $('saveModal').disabled = false;
         }
       };
     }
 
     function openEditModal(sheetName, headers, rowIndex = null, values = [], customSubmit = null) {
       const isEdit = rowIndex !== null;
-      $('modalTitle').textContent = isEdit ? `Edit Baris #${rowIndex} — ${sheetName}` : `Tambah Data — ${sheetName}`;
-      $('modalErr').textContent = '';
-      $('modalFields').innerHTML = headers.map((h, i) => `
+      if ($('modalTitle')) $('modalTitle').textContent = isEdit ? `Edit Baris #${rowIndex} — ${sheetName}` : `Tambah Data — ${sheetName}`;
+      if ($('modalErr')) $('modalErr').textContent = '';
+      setHtml('modalFields', headers.map((h, i) => `
         <div class="field">
           <label>${escapeHtml(h)}</label>
           <input name="col_${i}" value="${escapeHtml(values[i] ?? '')}" />
         </div>
-      `).join('');
+      `).join(''));
 
       const form = $('editForm');
-      form.dataset.sheet = sheetName;
-      form.dataset.rowIndex = isEdit ? String(rowIndex) : '';
-      form.dataset.colCount = String(headers.length);
-      form.onsubmit = customSubmit || getDefaultModalSubmitHandler();
-      $('editModal').classList.add('open');
+      if (form) {
+        form.dataset.sheet = sheetName;
+        form.dataset.rowIndex = isEdit ? String(rowIndex) : '';
+        form.dataset.colCount = String(headers.length);
+        form.onsubmit = customSubmit || getDefaultModalSubmitHandler();
+      }
+      if ($('editModal')) $('editModal').classList.add('open');
     }
 
     $('cancelModal').onclick = () => {
@@ -524,11 +532,11 @@
       state.currentSheet = name;
       const existingSearch = $('tableSearch') ? $('tableSearch').value : '';
       if (!silent) {
-        $('panel').innerHTML = `<h3>${escapeHtml(name)}</h3><p>Memuat data...</p>`;
+        setHtml('panel', `<h3>${escapeHtml(name)}</h3><p>Memuat data...</p>`);
       }
       const res = await api({ action: 'sheet', token: state.token, name });
       if (!res || !res.ok) {
-        if (!silent) $('panel').innerHTML = `<p>${escapeHtml((res && res.message) || 'Gagal memuat sheet.')}</p>`;
+        if (!silent) setHtml('panel', `<p>${escapeHtml((res && res.message) || 'Gagal memuat sheet.')}</p>`);
         return;
       }
       const { headers = [], rows = [], totalColumns = headers.length } = res.data || {};
@@ -558,10 +566,10 @@
           })
         : rows;
 
-      $('panel').innerHTML = `
+      setHtml('panel', `
         <div class="meta-row">
           <div>
-            <button id="backMaster" class="pill-btn" style="background:#0b8793;margin-left:0;margin-right:8px">← Kembali</button>
+            <button id="backMaster" class="pill-btn" style="background:#0b8793;margin-left:0;margin-right:8px">&#8592; Kembali</button>
             <strong style="font-size:17px">${escapeHtml(name)}</strong>
           </div>
           <div>
@@ -574,7 +582,7 @@
         <div class="table-wrap">
           <table><thead><tr>${headHtml}</tr></thead><tbody id="tableBody">${renderRows(initialRows)}</tbody></table>
         </div>
-      `;
+      `);
 
       const bindTableActions = () => {
         document.querySelectorAll('.edit-btn').forEach(btn => {
@@ -591,31 +599,37 @@
 
       bindTableActions();
 
-      $('backMaster').onclick = () => {
-        state.currentSheet = null;
-        state.currentTable = null;
-        Promise.resolve(window.renderPanel()).catch(e => console.error(e));
-      };
-      $('addRowBtn').onclick = () => openEditModal(name, headers, null, []);
-      $('tableSearch').oninput = (e) => {
-        const q = e.target.value.toLowerCase();
-        const filtered = rows.filter(r => {
-          const vals = Array.isArray(r.values) ? r.values : r;
-          return vals.some(c => String(c ?? '').toLowerCase().includes(q));
-        });
-        $('tableBody').innerHTML = renderRows(filtered);
-        bindTableActions();
-      };
+      if ($('backMaster')) {
+        $('backMaster').onclick = () => {
+          state.currentSheet = null;
+          state.currentTable = null;
+          Promise.resolve(window.renderPanel()).catch(e => console.error(e));
+        };
+      }
+      if ($('addRowBtn')) {
+        $('addRowBtn').onclick = () => openEditModal(name, headers, null, []);
+      }
+      if ($('tableSearch')) {
+        $('tableSearch').oninput = (e) => {
+          const q = e.target.value.toLowerCase();
+          const filtered = rows.filter(r => {
+            const vals = Array.isArray(r.values) ? r.values : r;
+            return vals.some(c => String(c ?? '').toLowerCase().includes(q));
+          });
+          setHtml('tableBody', renderRows(filtered));
+          bindTableActions();
+        };
+      }
     }
 
     function renderPanel() {
       if (typeof window.__whDispatchPanel === 'function') return window.__whDispatchPanel();
       if (state.activeMenu !== 'Master') {
         const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
-        $('panel').innerHTML = `
+        setHtml('panel', `
           <h3>${escapeHtml(state.activeMenu + subText)}</h3>
           <p>Modul ${escapeHtml(state.activeMenu + subText)} aktif dan mengikuti struktur <b>MASTER MENU</b>.</p>
-        `;
+        `);
         return;
       }
       if (state.currentSheet) {
@@ -625,13 +639,13 @@
       const cards = state.masters.length
         ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
         : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
-      $('panel').innerHTML = `
+      setHtml('panel', `
         <div class="meta-row">
           <h3 style="margin:0">Master Data</h3>
           <span class="badge">${state.masters.length} Sheet Master</span>
         </div>
         <div class="grid-masters">${cards}</div>
-      `;
+      `);
       document.querySelectorAll('.master-btn').forEach(b => {
         b.onclick = () => openMasterSheet(b.dataset.sheet, false);
       });
@@ -642,7 +656,7 @@
       syncTimer = setInterval(async () => {
         if (!state.token) return;
         await loadMasters(true);
-        const modalOpen = $('editModal').classList.contains('open');
+        const modalOpen = $('editModal') && $('editModal').classList.contains('open');
         if (!modalOpen && state.activeMenu === 'Master' && state.currentSheet) {
           await openMasterSheet(state.currentSheet, true);
         }
@@ -651,12 +665,12 @@
 
     $('loginForm').onsubmit = async (e) => {
       e.preventDefault();
-      $('loginErr').textContent = 'Memeriksa akun...';
-      $('loginBtn').disabled = true;
+      if ($('loginErr')) $('loginErr').textContent = 'Memeriksa akun...';
+      if ($('loginBtn')) $('loginBtn').disabled = true;
       try {
         const res = await api({ action: 'login', id: $('loginId').value, pw: $('loginPw').value });
         if (!res || !res.ok) {
-          $('loginErr').textContent = (res && res.message) || 'Login gagal.';
+          if ($('loginErr')) $('loginErr').textContent = (res && res.message) || 'Login gagal.';
           return;
         }
         state.token = res.token;
@@ -664,16 +678,16 @@
         sessionStorage.setItem('wh_auth', JSON.stringify({ token: res.token, user: res.user }));
         startApp();
       } catch (err) {
-        $('loginErr').textContent = err.message || 'Gagal terhubung ke server.';
+        if ($('loginErr')) $('loginErr').textContent = err.message || 'Gagal terhubung ke server.';
       } finally {
-        $('loginBtn').disabled = false;
+        if ($('loginBtn')) $('loginBtn').disabled = false;
       }
     };
 
     function startApp() {
-      $('loginView').style.display = 'none';
-      $('appView').style.display = 'flex';
-      $('userInfo').innerHTML = `<b>${escapeHtml(state.user.id)}</b><br>${escapeHtml(state.user.bagian)}`;
+      if ($('loginView')) $('loginView').style.display = 'none';
+      if ($('appView')) $('appView').style.display = 'flex';
+      setHtml('userInfo', `<b>${escapeHtml(state.user.id)}</b><br>${escapeHtml(state.user.bagian)}`);
       renderNav();
       Promise.resolve(window.renderPanel()).catch(e => { console.error(e); });
       loadMasters(false);
@@ -720,6 +734,7 @@
       'Status','Additional Info','PT'
     ];
     const PAGE_SIZE = 30;
+    const $ = (id) => document.getElementById(id);
 
     function formatDisplayCell(val) {
       if (val === null || val === undefined) return '';
@@ -735,8 +750,7 @@
           const day = pad(d.getDate());
           const hh = d.getHours();
           const mm = d.getMinutes();
-          const ss = d.getSeconds();
-          if (hh === 0 && mm === 0 && ss === 0) return `${y}-${m}-${day}`;
+          if (hh === 0 && mm === 0) return `${y}-${m}-${day}`;
           return `${y}-${m}-${day} ${pad(hh)}:${pad(mm)}`;
         }
       }
@@ -797,6 +811,8 @@
     }
 
     async function renderTarikanPanel() {
+      const panel = $('panel');
+      if (!panel) return;
       const reportType = getTarikanReportType();
       const isSales = reportType === 'sales';
       const isDelivery = reportType === 'delivery';
@@ -808,12 +824,12 @@
         : (isDelivery ? 'GOODS DELIVERY RECAPITULATION REPORT' : 'TARIKAN DATA TRANSAKSI');
       const defaultHeaders = isSales ? SALES_HEADERS.slice() : PENDING_HEADERS.slice();
 
-      $('panel').innerHTML = `
+      panel.innerHTML = `
         <div class="meta-row">
           <div>
             <h3 style="margin:0">${escapeHtml(state.activeMenu + ' — ' + state.activeSubmenu)}</h3>
             <div style="font-size:12px;color:#64748b;margin-top:2px;">
-              Mengacu ke sheet: <b>${escapeHtml(primarySheetName)}</b> (endpoint: <b>${USE_STANDALONE_TARIKAN ? 'TARIKAN NEW' : 'MASTER PROXY'}</b> · Urutan: <b>Terbaru → Terlama</b> · <b>${PAGE_SIZE} baris/halaman</b>)
+              Mengacu ke sheet: <b>${escapeHtml(primarySheetName)}</b> (endpoint: <b>${USE_STANDALONE_TARIKAN ? 'TARIKAN NEW' : 'MASTER PROXY'}</b> · Urutan: <b>Terbaru &#8594; Terlama</b> · <b>${PAGE_SIZE} baris/halaman</b>)
             </div>
           </div>
           <span class="badge" id="tarikanBadge">Memuat...</span>
@@ -869,8 +885,8 @@
                 const input = form.querySelector(`[name="col_${i}"]`);
                 rowValues.push(input ? input.value : '');
               }
-              $('saveModal').disabled = true;
-              $('modalErr').textContent = 'Menyimpan perubahan ke ' + activeSheetName + '...';
+              if ($('saveModal')) $('saveModal').disabled = true;
+              if ($('modalErr')) $('modalErr').textContent = 'Menyimpan perubahan ke ' + activeSheetName + '...';
               try {
                 const res = await tarikanApi({
                   action: 'upsert',
@@ -880,9 +896,9 @@
                   rowIndex,
                   row: JSON.stringify(rowValues)
                 });
-                if (!res || !res.ok) { $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.'; return; }
-                $('editModal').classList.remove('open');
-                $('editForm').onsubmit = getDefaultModalSubmitHandler();
+                if (!res || !res.ok) { if ($('modalErr')) $('modalErr').textContent = (res && res.message) || 'Gagal menyimpan perubahan.'; return; }
+                if ($('editModal')) $('editModal').classList.remove('open');
+                if ($('editForm')) $('editForm').onsubmit = getDefaultModalSubmitHandler();
                 await refreshTarikanMeta();
                 renderTable();
                 if ($('tarikanStatus')) {
@@ -890,9 +906,9 @@
                   $('tarikanStatus').textContent = 'Baris #' + rowIndex + ' diperbarui di ' + activeSheetName + '.';
                 }
               } catch (err) {
-                $('modalErr').textContent = err.message || 'Gagal menyimpan.';
+                if ($('modalErr')) $('modalErr').textContent = err.message || 'Gagal menyimpan.';
               } finally {
-                $('saveModal').disabled = false;
+                if ($('saveModal')) $('saveModal').disabled = false;
               }
             });
           };
@@ -912,6 +928,8 @@
       }
 
       function renderTable() {
+        const wrap = $('tarikanTableWrap');
+        if (!wrap) return;
         const ptVal = $('tarikanPt') ? $('tarikanPt').value : '';
         const ptIdx = Math.max(0, headers.findIndex(h => String(h).trim().toUpperCase() === 'PT'));
         const isPreview = uploadedRows.length > 0;
@@ -947,36 +965,36 @@
         }
 
         const pageNums = buildPageNumbers(totalPages, currentPage).map(p => {
-          if (p === '...') return `<span style="padding:0 4px;color:#64748b">…</span>`;
+          if (p === '...') return `<span style="padding:0 4px;color:#64748b">&#8230;</span>`;
           return `<button type="button" class="pager-btn ${p === currentPage ? 'active' : ''}" data-page="${p}">${p}</button>`;
         }).join('');
 
         const infoLabel = isPreview
           ? `Preview upload baris <b>${totalRows ? startIdx + 1 : 0}–${Math.min(totalRows, startIdx + pageSlice.length)}</b> dari <b>${totalRows}</b> (PT: <b>${escapeHtml(ptVal || '-')}</b>)`
-          : `Menampilkan baris <b>${totalRows ? startIdx + 1 : 0}–${Math.min(totalRows, startIdx + pageSlice.length)}</b> dari <b>${totalRows}</b> di <b>${escapeHtml(activeSheetName)}</b> (Terbaru → Terlama)`;
+          : `Menampilkan baris <b>${totalRows ? startIdx + 1 : 0}–${Math.min(totalRows, startIdx + pageSlice.length)}</b> dari <b>${totalRows}</b> di <b>${escapeHtml(activeSheetName)}</b> (Terbaru &#8594; Terlama)`;
 
-        $('tarikanTableWrap').innerHTML = `
+        wrap.innerHTML = `
           <div style="font-size:12px;color:#475569;margin-bottom:6px;">${infoLabel}</div>
           <div class="tarikan-scroll" id="tarikanScrollBox">
             <table><thead><tr>${th}</tr></thead><tbody>${tb || '<tr><td colspan="' + (headers.length + 1) + '">Tidak ada data.</td></tr>'}</tbody></table>
           </div>
           <div class="tarikan-pager">
             <div class="pager-group">
-              <button type="button" class="pager-btn" id="panLeftBtn">← Geser Kiri</button>
-              <button type="button" class="pager-btn" id="panRightBtn">Geser Kanan →</button>
+              <button type="button" class="pager-btn" id="panLeftBtn">&#8592; Geser Kiri</button>
+              <button type="button" class="pager-btn" id="panRightBtn">Geser Kanan &#8594;</button>
             </div>
             <div class="pager-group">
-              <button type="button" class="pager-btn" id="prevPageBtn" ${currentPage <= 1 ? 'disabled' : ''}>‹ Prev</button>
+              <button type="button" class="pager-btn" id="prevPageBtn" ${currentPage <= 1 ? 'disabled' : ''}>&#8249; Prev</button>
               ${pageNums}
-              <button type="button" class="pager-btn" id="nextPageBtn" ${currentPage >= totalPages ? 'disabled' : ''}>Next ›</button>
+              <button type="button" class="pager-btn" id="nextPageBtn" ${currentPage >= totalPages ? 'disabled' : ''}>Next &#8250;</button>
             </div>
           </div>
         `;
 
         const scrollBox = $('tarikanScrollBox');
         if (scrollBox) {
-          $('panLeftBtn').onclick = () => { scrollBox.scrollLeft = Math.max(0, scrollBox.scrollLeft - 360); };
-          $('panRightBtn').onclick = () => { scrollBox.scrollLeft = scrollBox.scrollLeft + 360; };
+          if ($('panLeftBtn')) $('panLeftBtn').onclick = () => { scrollBox.scrollLeft = Math.max(0, scrollBox.scrollLeft - 360); };
+          if ($('panRightBtn')) $('panRightBtn').onclick = () => { scrollBox.scrollLeft = scrollBox.scrollLeft + 360; };
         }
         document.querySelectorAll('#tarikanTableWrap [data-page]').forEach(btn => {
           btn.onclick = () => { currentPage = Number(btn.dataset.page); renderTable(); };
@@ -1047,75 +1065,93 @@
         }
       }
 
-      $('tarikanPingBtn').onclick = async () => {
-        $('tarikanStatus').style.color = '#0f766e';
-        $('tarikanStatus').textContent = 'Menguji ping ke TARIKAN...';
-        try {
-          const pingRes = await tarikanApi({ action: 'ping' });
-          $('tarikanStatus').textContent = 'Ping OK: ' + JSON.stringify(pingRes);
-        } catch (err) {
-          $('tarikanStatus').style.color = '#b91c1c';
-          $('tarikanStatus').textContent = 'Ping gagal: ' + err.message;
-        }
-      };
+      if ($('tarikanPingBtn')) {
+        $('tarikanPingBtn').onclick = async () => {
+          if ($('tarikanStatus')) {
+            $('tarikanStatus').style.color = '#0f766e';
+            $('tarikanStatus').textContent = 'Menguji ping ke TARIKAN...';
+          }
+          try {
+            const pingRes = await tarikanApi({ action: 'ping' });
+            if ($('tarikanStatus')) $('tarikanStatus').textContent = 'Ping OK: ' + JSON.stringify(pingRes);
+          } catch (err) {
+            if ($('tarikanStatus')) {
+              $('tarikanStatus').style.color = '#b91c1c';
+              $('tarikanStatus').textContent = 'Ping gagal: ' + err.message;
+            }
+          }
+        };
+      }
 
       await refreshTarikanMeta();
       renderTable();
-      $('tarikanPt').onchange = renderTable;
+      if ($('tarikanPt')) $('tarikanPt').onchange = renderTable;
 
-      $('tarikanFile').onchange = async (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file || typeof XLSX === 'undefined') return;
-        const buf = await file.arrayBuffer();
-        const wb = XLSX.read(buf, { type: 'array' });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-        if (!matrix || matrix.length < 2) { uploadedRows = []; currentPage = 1; renderTable(); return; }
-        const firstStr = matrix[0].join(' ').toLowerCase();
-        const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty') || firstStr.includes('subtotal'))
-          ? matrix.slice(1) : matrix;
-        uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
-        currentPage = 1;
-        $('tarikanStatus').style.color = '#0f766e';
-        $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
-        renderTable();
-      };
-
-      $('tarikanUploadBtn').onclick = async () => {
-        const ptVal = $('tarikanPt').value;
-        if (!ptVal || !uploadedRows.length) return;
-        const btn = $('tarikanUploadBtn');
-        btn.disabled = true;
-        const chunkSize = 600;
-        let total = 0;
-        try {
-          for (let i = 0; i < uploadedRows.length; i += chunkSize) {
-            const chunk = uploadedRows.slice(i, i + chunkSize);
+      if ($('tarikanFile')) {
+        $('tarikanFile').onchange = async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file || typeof XLSX === 'undefined') return;
+          const buf = await file.arrayBuffer();
+          const wb = XLSX.read(buf, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          if (!matrix || matrix.length < 2) { uploadedRows = []; currentPage = 1; renderTable(); return; }
+          const firstStr = matrix[0].join(' ').toLowerCase();
+          const raw = (firstStr.includes('transaction') || firstStr.includes('product') || firstStr.includes('qty') || firstStr.includes('subtotal'))
+            ? matrix.slice(1) : matrix;
+          uploadedRows = raw.filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+          currentPage = 1;
+          if ($('tarikanStatus')) {
             $('tarikanStatus').style.color = '#0f766e';
-            $('tarikanStatus').textContent = `Upload ${Math.min(i + chunk.length, uploadedRows.length)} / ${uploadedRows.length} baris...`;
-            const res = await sendTarikanChunk({
-              action: 'import_report',
-              token: state.token,
-              reportType,
-              sheetName: activeSheetName,
-              pt: ptVal,
-              mode: 'append',
-              rows: chunk
-            });
-            if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
-            total += Number(res.inserted || chunk.length);
+            $('tarikanStatus').textContent = `${file.name} (${uploadedRows.length} baris siap upload)`;
           }
-          $('tarikanStatus').style.color = '#0f766e';
-          $('tarikanStatus').textContent = `Selesai: ${total} baris ditambahkan ke ${activeSheetName} (PT: ${ptVal}).`;
-          uploadedRows = [];
-          await refreshTarikanMeta();
           renderTable();
-        } catch (err) {
-          $('tarikanStatus').style.color = '#b91c1c';
-          $('tarikanStatus').textContent = 'Error: ' + err.message;
-          btn.disabled = false;
-        }
-      };
+        };
+      }
+
+      if ($('tarikanUploadBtn')) {
+        $('tarikanUploadBtn').onclick = async () => {
+          const ptVal = $('tarikanPt') ? $('tarikanPt').value : '';
+          if (!ptVal || !uploadedRows.length) return;
+          const btn = $('tarikanUploadBtn');
+          btn.disabled = true;
+          const chunkSize = 600;
+          let total = 0;
+          try {
+            for (let i = 0; i < uploadedRows.length; i += chunkSize) {
+              const chunk = uploadedRows.slice(i, i + chunkSize);
+              if ($('tarikanStatus')) {
+                $('tarikanStatus').style.color = '#0f766e';
+                $('tarikanStatus').textContent = `Upload ${Math.min(i + chunk.length, uploadedRows.length)} / ${uploadedRows.length} baris...`;
+              }
+              const res = await sendTarikanChunk({
+                action: 'import_report',
+                token: state.token,
+                reportType,
+                sheetName: activeSheetName,
+                pt: ptVal,
+                mode: 'append',
+                rows: chunk
+              });
+              if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal upload');
+              total += Number(res.inserted || chunk.length);
+            }
+            if ($('tarikanStatus')) {
+              $('tarikanStatus').style.color = '#0f766e';
+              $('tarikanStatus').textContent = `Selesai: ${total} baris ditambahkan ke ${activeSheetName} (PT: ${ptVal}).`;
+            }
+            uploadedRows = [];
+            await refreshTarikanMeta();
+            renderTable();
+          } catch (err) {
+            if ($('tarikanStatus')) {
+              $('tarikanStatus').style.color = '#b91c1c';
+              $('tarikanStatus').textContent = 'Error: ' + err.message;
+            }
+            btn.disabled = false;
+          }
+        };
+      }
     }
     window.renderTarikanPanel = renderTarikanPanel;
 
@@ -1150,24 +1186,15 @@
       return s;
     }
 
-    function normalizeStatusKey(statusVal) {
-      return String(statusVal || '').trim().toUpperCase();
-    }
-
-    function isPartialStatus(statusVal) {
-      return normalizeStatusKey(statusVal).includes('PARTIAL');
-    }
-
-    function isNotDeliveredStatus(statusVal) {
-      return normalizeStatusKey(statusVal).includes('TIDAK TERKIRIM');
-    }
-
-    function isClosedStatus(statusVal) {
-      return normalizeStatusKey(statusVal).includes('CLOSED');
-    }
+    function normalizeStatusKey(statusVal) { return String(statusVal || '').trim().toUpperCase(); }
+    function isPartialStatus(statusVal) { return normalizeStatusKey(statusVal).includes('PARTIAL'); }
+    function isNotDeliveredStatus(statusVal) { return normalizeStatusKey(statusVal).includes('TIDAK TERKIRIM'); }
+    function isClosedStatus(statusVal) { return normalizeStatusKey(statusVal).includes('CLOSED'); }
 
     async function renderRoutingNewPanel() {
-      $('panel').innerHTML = `
+      const panel = $('panel');
+      if (!panel) return;
+      panel.innerHTML = `
         <div class="meta-row">
           <div>
             <h3 style="margin:0">Routing — ROUTING NEW</h3>
@@ -1188,8 +1215,8 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px;">
           <input id="rnSearch" class="search-input" placeholder="Cari cepat semua kolom (contoh: 21/12/2026 MIJI IKEA)..." />
           <div class="pager-group">
-            <button type="button" class="pager-btn" id="rnPanLeft">← Geser Kiri</button>
-            <button type="button" class="pager-btn" id="rnPanRight">Geser Kanan →</button>
+            <button type="button" class="pager-btn" id="rnPanLeft">&#8592; Geser Kiri</button>
+            <button type="button" class="pager-btn" id="rnPanRight">Geser Kanan &#8594;</button>
           </div>
         </div>
 
@@ -1218,15 +1245,8 @@
         'Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
       ];
 
-      function openRnModal() {
-        const m = $('rnEditModal');
-        if (m) m.classList.add('open');
-      }
-      function closeRnModal() {
-        const m = $('rnEditModal');
-        if (m) m.classList.remove('open');
-      }
-
+      function openRnModal() { const m = $('rnEditModal'); if (m) m.classList.add('open'); }
+      function closeRnModal() { const m = $('rnEditModal'); if (m) m.classList.remove('open'); }
       function setRnStatus(msg, color) {
         const el = $('rnStatusMsg');
         if (!el) return;
@@ -1263,7 +1283,6 @@
       }
 
       let customerComboOptions = [];
-
       function buildCustomerComboOptions(selectedNameOrEsb, selectedDest) {
         const optionsList = getCustomerOptions();
         const namesSet = new Set(optionsList.map(o => o.name.toLowerCase()));
@@ -1282,10 +1301,7 @@
         const q = String(query || '').trim().toLowerCase();
         const terms = q ? q.split(/\s+/).filter(Boolean) : [];
         const matches = terms.length
-          ? customerComboOptions.filter(o => {
-              const hay = `${o.name} ${o.esb}`.toLowerCase();
-              return terms.every(t => hay.includes(t));
-            })
+          ? customerComboOptions.filter(o => terms.every(t => `${o.name} ${o.esb}`.toLowerCase().includes(t)))
           : customerComboOptions.slice(0, 120);
 
         if (!matches.length) {
@@ -1311,13 +1327,9 @@
         const destInput = $('rnDestination');
         if (!custInput || !destInput) return;
         customerComboOptions = buildCustomerComboOptions(selectedNameOrEsb, selectedDest);
-        let chosen = '';
         const raw = String(selectedNameOrEsb || '').trim();
-        if (raw) {
-          const exact = customerComboOptions.find(o => o.name.toLowerCase() === raw.toLowerCase());
-          chosen = exact ? exact.name : raw;
-        }
-        custInput.value = chosen;
+        const exact = raw ? customerComboOptions.find(o => o.name.toLowerCase() === raw.toLowerCase()) : null;
+        custInput.value = exact ? exact.name : raw;
         destInput.value = String(selectedDest || '').trim();
         renderCustomerDropdown('', false);
       }
@@ -1394,7 +1406,8 @@
         const counts = {};
         rows.forEach(r => {
           const st = getEffectiveStatus(r.values || []);
-          const stKey = st.toUpperCase(); counts[stKey] = (counts[stKey] || 0) + 1;
+          const stKey = st.toUpperCase();
+          counts[stKey] = (counts[stKey] || 0) + 1;
         });
 
         const masterStatuses = Array.isArray(meta.statusList) && meta.statusList.length
@@ -1415,21 +1428,16 @@
           allKeys.push(k);
         });
 
-        const newCnt = counts['NEW'] || 0;
-        const prosesCnt = counts['PROSES'] || 0;
-        const partialCnt = counts['PARTIAL PENGIRIMAN'] || 0;
-        const tdkKirimCnt = counts['TIDAK TERKIRIM'] || 0;
-
         if ($('rnReminderBar')) {
           $('rnReminderBar').innerHTML = `
-            <span>⏰ Reminder Routing:</span>
-            <span><b>${newCnt}</b> NEW perlu dijadwalkan</span>
+            <span>Reminder Routing:</span>
+            <span><b>${counts['NEW'] || 0}</b> NEW perlu dijadwalkan</span>
             <span>·</span>
-            <span><b>${prosesCnt}</b> PROSES sedang jalan</span>
+            <span><b>${counts['PROSES'] || 0}</b> PROSES sedang jalan</span>
             <span>·</span>
-            <span><b>${partialCnt}</b> PARTIAL</span>
+            <span><b>${counts['PARTIAL PENGIRIMAN'] || 0}</b> PARTIAL</span>
             <span>·</span>
-            <span><b>${tdkKirimCnt}</b> TIDAK TERKIRIM</span>
+            <span><b>${counts['TIDAK TERKIRIM'] || 0}</b> TIDAK TERKIRIM</span>
           `;
         }
 
@@ -1442,7 +1450,7 @@
           ].concat(allKeys.map(k => `
             <button type="button" class="rn-stat-card ${activeStatusFilter === k ? 'active' : ''}" data-st="${escapeHtml(k)}">
               <div class="rn-stat-label">${escapeHtml(k)}</div>
-              <div class="rn-stat-val">${counts[k] || 0}</div>
+              <div class="rn-stat-val">${counts[k.toUpperCase()] || 0}</div>
             </button>
           `));
           $('rnSummaryBar').innerHTML = cards.join('');
@@ -1487,14 +1495,12 @@
           const v = r.values || [];
           const effStatus = getEffectiveStatus(v);
           if (activeStatusFilter !== 'ALL' && effStatus.toUpperCase() !== String(activeStatusFilter).toUpperCase()) return false;
-
           for (let i = 0; i < headers.length; i++) {
             const fVal = String(colFilters[i] || '').trim().toLowerCase();
             if (!fVal) continue;
             const cellVal = i === 6 ? effStatus : String(v[i] ?? '');
             if (!cellVal.toLowerCase().includes(fVal)) return false;
           }
-
           if (globalTokens.length) {
             const rowText = headers.map((_, i) => i === 6 ? effStatus : String(v[i] ?? '')).join(' ').toLowerCase();
             if (!globalTokens.every(tok => rowText.includes(tok))) return false;
@@ -1529,8 +1535,8 @@
         for (let p = 1; p <= totalPages; p++) {
           if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
             pages.push(`<button type="button" class="pager-btn ${p === currentPage ? 'active' : ''}" data-p="${p}">${p}</button>`);
-          } else if (pages[pages.length - 1] !== '…') {
-            pages.push('…');
+          } else if (pages[pages.length - 1] !== '&#8230;') {
+            pages.push('&#8230;');
           }
         }
 
@@ -1538,9 +1544,9 @@
           $('rnPager').innerHTML = `
             <div style="font-size:12px;color:#475569">Baris ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + slice.length)} dari ${filtered.length} (Filter: <b>${escapeHtml(activeStatusFilter)}</b>)</div>
             <div class="pager-group">
-              <button type="button" class="pager-btn" id="rnPrev" ${currentPage <= 1 ? 'disabled' : ''}>‹ Prev</button>
+              <button type="button" class="pager-btn" id="rnPrev" ${currentPage <= 1 ? 'disabled' : ''}>&#8249; Prev</button>
               ${pages.join('')}
-              <button type="button" class="pager-btn" id="rnNext" ${currentPage >= totalPages ? 'disabled' : ''}>Next ›</button>
+              <button type="button" class="pager-btn" id="rnNext" ${currentPage >= totalPages ? 'disabled' : ''}>Next &#8250;</button>
             </div>
           `;
           document.querySelectorAll('#rnPager [data-p]').forEach(b => {
@@ -1621,29 +1627,21 @@
 
       if ($('rnCloseModalBtn')) $('rnCloseModalBtn').onclick = closeRnModal;
       if ($('rnEditModal')) {
-        $('rnEditModal').onclick = (e) => {
-          if (e.target === $('rnEditModal')) closeRnModal();
-        };
+        $('rnEditModal').onclick = (e) => { if (e.target === $('rnEditModal')) closeRnModal(); };
       }
-
       if ($('rnCustomer')) {
         $('rnCustomer').onfocus = () => renderCustomerDropdown($('rnCustomer').value, true);
         $('rnCustomer').oninput = () => renderCustomerDropdown($('rnCustomer').value, true);
         $('rnCustomer').onblur = () => {
-          setTimeout(() => {
-            const listEl = $('rnCustomerList');
-            if (listEl) listEl.classList.remove('open');
-          }, 140);
+          setTimeout(() => { const listEl = $('rnCustomerList'); if (listEl) listEl.classList.remove('open'); }, 140);
         };
       }
-
       if ($('rnStatus')) {
         $('rnStatus').onchange = () => {
           const found = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
           renderConditionalStatusInputs($('rnStatus').value, found ? found.values : []);
         };
       }
-
       if ($('rnResetBtn')) $('rnResetBtn').onclick = () => fillFormFromRow(null, false);
       if ($('rnClearFilterBtn')) {
         $('rnClearFilterBtn').onclick = () => {
@@ -1657,19 +1655,8 @@
         };
       }
       if ($('rnSearch')) $('rnSearch').oninput = () => { currentPage = 1; renderRowsTable(); };
-
-      if ($('rnPanLeft')) {
-        $('rnPanLeft').onclick = () => {
-          const box = $('rnScrollBox');
-          if (box) box.scrollLeft = Math.max(0, box.scrollLeft - 360);
-        };
-      }
-      if ($('rnPanRight')) {
-        $('rnPanRight').onclick = () => {
-          const box = $('rnScrollBox');
-          if (box) box.scrollLeft = box.scrollLeft + 360;
-        };
-      }
+      if ($('rnPanLeft')) $('rnPanLeft').onclick = () => { const b = $('rnScrollBox'); if (b) b.scrollLeft = Math.max(0, b.scrollLeft - 360); };
+      if ($('rnPanRight')) $('rnPanRight').onclick = () => { const b = $('rnScrollBox'); if (b) b.scrollLeft = b.scrollLeft + 360; };
 
       if ($('rnSaveBtn')) {
         $('rnSaveBtn').onclick = function() {
@@ -1715,7 +1702,6 @@
           $('rnSaveBtn').disabled = true;
           setRnStatus('Menyimpan ke ROUTING NEW...', '#0f766e');
 
-          // Optimistic UI update (no pending/delay on screen)
           const targetRow = (meta.rows || []).find(x => Number(x.rowIndex) === Number(selectedRowIndex));
           const prevVals = targetRow ? targetRow.values.slice() : null;
           if (targetRow) {
@@ -1771,6 +1757,7 @@
     }
 
     async function dispatchPanel() {
+      const pEl = $('panel');
       try {
         if (isTarikanSubmenu()) {
           return await renderTarikanPanel();
@@ -1782,16 +1769,18 @@
           return await renderRoutingNewPanel();
         }
       } catch (err) {
-        const pEl = $('panel');
-        if (pEl) pEl.innerHTML = `
-          <h3>${escapeHtml(state.activeMenu + (state.activeSubmenu ? ' — ' + state.activeSubmenu : ''))}</h3>
-          <p style="color:#b91c1c;font-weight:600">Error render: ${escapeHtml(err && err.message ? err.message : String(err))}</p>
-        `;
+        if (pEl) {
+          pEl.innerHTML = `
+            <h3>${escapeHtml(state.activeMenu + (state.activeSubmenu ? ' — ' + state.activeSubmenu : ''))}</h3>
+            <p style="color:#b91c1c;font-weight:600">Error render: ${escapeHtml(err && err.message ? err.message : String(err))}</p>
+          `;
+        }
         return;
       }
+      if (!pEl) return;
       if (state.activeMenu !== 'Master') {
         const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
-        $('panel').innerHTML = `
+        pEl.innerHTML = `
           <h3>${escapeHtml(state.activeMenu + subText)}</h3>
           <p>Modul ${escapeHtml(state.activeMenu + subText)} aktif dan mengikuti struktur <b>MASTER MENU</b>.</p>
         `;
@@ -1804,7 +1793,7 @@
       const cards = state.masters.length
         ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
         : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
-      $('panel').innerHTML = `
+      pEl.innerHTML = `
         <div class="meta-row">
           <h3 style="margin:0">Master Data</h3>
           <span class="badge">${state.masters.length} Sheet Master</span>
@@ -1895,99 +1884,121 @@
       const isMake = mode === 'MAKE';
       const user = (st.user && st.user.id) ? st.user.id : 'USER';
       const k1s = meta.kategori1 && meta.kategori1.length ? meta.kategori1 : ['DOMESTIK','INTERNATIONAL'];
-      $id('invModalTitle').textContent = isMake ? 'IN — 2. IN MAKE BARCODE' : 'IN — 1. IN BARCODE';
-      $id('invModalErr').textContent = '';
-      $id('invModalBody').innerHTML = isMake ? `
-        <div class="inv-form-grid">
-          <div><label>Tanggal</label><input id="inTgl" value="${esc(nowStr())}" readonly style="background:#f1f5f9" /></div>
-          <div><label>PT</label><select id="inPt">${(meta.ptList||[]).map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
-          <div><label>Barcode 1</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
-          <div><label>Kode Barang (Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>`<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('')}</datalist></div>
-          <div><label>Nama Barang</label><input id="inNameM" readonly style="background:#f1f5f9" /></div>
-          <div><label>Qty</label><input id="inQtyM" type="number" step="any" /></div>
-          <div><label>Unit</label><select id="inUnitM"></select></div>
-          <div><label>Expired Date (DD MMM YYYY)</label><input id="inExpM" placeholder="28 Feb 2028" /></div>
-          <div><label>LOT</label><input id="inLotM" /></div>
-          <div><label>ALERGEN</label><input id="inAlgM" /></div>
-          <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
-          <div><label>Kategori 2</label><select id="inK2"></select></div>
-          <div><label>Lokasi</label><select id="inLoc">${(meta.locations||[]).map(l=>`<option>${esc(l)}</option>`).join('')}</select></div>
-          <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
-          <div><label>Keterangan</label><input id="inKet" /></div>
-        </div>
-        <div style="margin-top:10px;"><label style="font-size:12px;font-weight:700;">Barcode Menu 2 (#)</label><input id="inBc2" readonly style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc" /></div>
-      ` : `
-        <div class="inv-form-grid">
-          <div><label>Tanggal</label><input id="inTgl" value="${esc(nowStr())}" readonly style="background:#f1f5f9" /></div>
-          <div><label>PT</label><select id="inPt">${(meta.ptList||[]).map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
-          <div><label>Barcode 1 (Scan)</label><input id="inBc1" placeholder="Scan barcode..." /></div>
-          <div><label>Barcode 2</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
-          <div><label>GTIN Pack</label><input id="inGP" readonly style="background:#f1f5f9" /></div>
-          <div><label>GTIN Karton</label><input id="inGC" readonly style="background:#f1f5f9" /></div>
-          <div><label>Kode Barang</label><input id="inCode" /></div>
-          <div><label>Nama Barang</label><input id="inName" /></div>
-          <div><label>Qty</label><input id="inQty" type="number" step="any" /></div>
-          <div><label>Unit</label><select id="inUnit"></select></div>
-          <div><label>Expired Date (DD MMM YYYY)</label><input id="inExp" placeholder="28 Feb 2028" /></div>
-          <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
-          <div><label>Kategori 2</label><select id="inK2"></select></div>
-          <div><label>Lokasi</label><select id="inLoc">${(meta.locations||[]).map(l=>`<option>${esc(l)}</option>`).join('')}</select></div>
-          <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
-          <div><label>Keterangan</label><input id="inKet" /></div>
-        </div>
-      `;
-      $id('invModal').classList.add('open');
+      if ($id('invModalTitle')) $id('invModalTitle').textContent = isMake ? 'IN — 2. IN MAKE BARCODE' : 'IN — 1. IN BARCODE';
+      if ($id('invModalErr')) $id('invModalErr').textContent = '';
+      if ($id('invModalBody')) {
+        $id('invModalBody').innerHTML = isMake ? `
+          <div class="inv-form-grid">
+            <div><label>Tanggal</label><input id="inTgl" value="${esc(nowStr())}" readonly style="background:#f1f5f9" /></div>
+            <div><label>PT</label><select id="inPt">${(meta.ptList||[]).map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
+            <div><label>Barcode 1</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
+            <div><label>Kode Barang (Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>`<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('')}</datalist></div>
+            <div><label>Nama Barang</label><input id="inNameM" readonly style="background:#f1f5f9" /></div>
+            <div><label>Qty</label><input id="inQtyM" type="number" step="any" /></div>
+            <div><label>Unit</label><select id="inUnitM"></select></div>
+            <div><label>Expired Date (DD MMM YYYY)</label><input id="inExpM" placeholder="28 Feb 2028" /></div>
+            <div><label>LOT</label><input id="inLotM" /></div>
+            <div><label>ALERGEN</label><input id="inAlgM" /></div>
+            <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
+            <div><label>Kategori 2</label><select id="inK2"></select></div>
+            <div><label>Lokasi</label><select id="inLoc">${(meta.locations||[]).map(l=>`<option>${esc(l)}</option>`).join('')}</select></div>
+            <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
+            <div><label>Keterangan</label><input id="inKet" /></div>
+          </div>
+          <div style="margin-top:10px;"><label style="font-size:12px;font-weight:700;">Barcode Menu 2 (#)</label><input id="inBc2" readonly style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc" /></div>
+        ` : `
+          <div class="inv-form-grid">
+            <div><label>Tanggal</label><input id="inTgl" value="${esc(nowStr())}" readonly style="background:#f1f5f9" /></div>
+            <div><label>PT</label><select id="inPt">${(meta.ptList||[]).map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
+            <div><label>Barcode 1 (Scan)</label><input id="inBc1" placeholder="Scan barcode..." /></div>
+            <div><label>Barcode 2</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
+            <div><label>GTIN Pack</label><input id="inGP" readonly style="background:#f1f5f9" /></div>
+            <div><label>GTIN Karton</label><input id="inGC" readonly style="background:#f1f5f9" /></div>
+            <div><label>Kode Barang</label><input id="inCode" /></div>
+            <div><label>Nama Barang</label><input id="inName" /></div>
+            <div><label>Qty</label><input id="inQty" type="number" step="any" /></div>
+            <div><label>Unit</label><select id="inUnit"></select></div>
+            <div><label>Expired Date (DD MMM YYYY)</label><input id="inExp" placeholder="28 Feb 2028" /></div>
+            <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
+            <div><label>Kategori 2</label><select id="inK2"></select></div>
+            <div><label>Lokasi</label><select id="inLoc">${(meta.locations||[]).map(l=>`<option>${esc(l)}</option>`).join('')}</select></div>
+            <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
+            <div><label>Keterangan</label><input id="inKet" /></div>
+          </div>
+        `;
+      }
+      if ($id('invModal')) $id('invModal').classList.add('open');
       const syncK2 = () => {
-        const k1 = ($id('inK1').value||'').toUpperCase();
+        const k1 = ($id('inK1') ? $id('inK1').value : '').toUpperCase();
         const opts = KAT2[k1] || Array.from(new Set((meta.kategori2Rows||[]).filter(x=>!k1||x.k1===k1).map(x=>x.k2)));
-        $id('inK2').innerHTML = opts.map(o=>`<option>${esc(o)}</option>`).join('');
+        if ($id('inK2')) $id('inK2').innerHTML = opts.map(o=>`<option>${esc(o)}</option>`).join('');
       };
-      $id('inK1').onchange = syncK2; syncK2();
+      if ($id('inK1')) { $id('inK1').onchange = syncK2; syncK2(); }
 
       if (isMake) {
         const upd = () => {
-          const code = ($id('inCodeM').value||'').trim();
+          const code = ($id('inCodeM') ? $id('inCodeM').value : '').trim();
           const pr = findProd(code);
           const name = pr ? pr.name : '';
-          $id('inNameM').value = name;
+          if ($id('inNameM')) $id('inNameM').value = name;
           const us = getUnits(code, pr?pr.unit:'');
-          const prev = $id('inUnitM').value;
-          $id('inUnitM').innerHTML = us.map(u=>`<option>${esc(u)}</option>`).join('');
-          if (prev && us.includes(prev)) $id('inUnitM').value = prev;
-          $id('inBc2').value = `${code}#${name}#AD : ${fmtDate(new Date())}##ED : ${fmtDate($id('inExpM').value)}#LOT : ${($id('inLotM').value||'').trim()}#ALERGEN : ${($id('inAlgM').value||'').trim()}#${($id('inQtyM').value||'').trim()}#${($id('inUnitM').value||'').trim()}`;
+          const prev = $id('inUnitM') ? $id('inUnitM').value : '';
+          if ($id('inUnitM')) {
+            $id('inUnitM').innerHTML = us.map(u=>`<option>${esc(u)}</option>`).join('');
+            if (prev && us.includes(prev)) $id('inUnitM').value = prev;
+          }
+          if ($id('inBc2')) {
+            $id('inBc2').value = `${code}#${name}#AD : ${fmtDate(new Date())}##ED : ${fmtDate($id('inExpM')?$id('inExpM').value:'')}#LOT : ${($id('inLotM')?$id('inLotM').value:'').trim()}#ALERGEN : ${($id('inAlgM')?$id('inAlgM').value:'').trim()}#${($id('inQtyM')?$id('inQtyM').value:'').trim()}#${($id('inUnitM')?$id('inUnitM').value:'').trim()}`;
+          }
         };
-        ['inCodeM','inQtyM','inUnitM','inExpM','inLotM','inAlgM'].forEach(id => { $id(id).addEventListener('input', upd); $id(id).addEventListener('change', upd); });
+        ['inCodeM','inQtyM','inUnitM','inExpM','inLotM','inAlgM'].forEach(id => {
+          const el = $id(id);
+          if (el) { el.addEventListener('input', upd); el.addEventListener('change', upd); }
+        });
         upd();
       } else {
-        const syncU = (code, fb) => { const us = getUnits(code, fb); $id('inUnit').innerHTML = us.map(u=>`<option>${esc(u)}</option>`).join(''); if (fb && us.includes(fb)) $id('inUnit').value = fb; };
+        const syncU = (code, fb) => {
+          const us = getUnits(code, fb);
+          if ($id('inUnit')) {
+            $id('inUnit').innerHTML = us.map(u=>`<option>${esc(u)}</option>`).join('');
+            if (fb && us.includes(fb)) $id('inUnit').value = fb;
+          }
+        };
         syncU('', '');
-        $id('inBc1').addEventListener('input', () => {
-          const bc = $id('inBc1').value||''; const m = matchProd(bc);
-          $id('inGP').value=m.gtinPack; $id('inGC').value=m.gtinCtn;
-          if (m.code) $id('inCode').value=m.code; if (m.name) $id('inName').value=m.name;
-          const exp = parseExp(bc); if (exp) $id('inExp').value=exp;
-          const lot = parseLot(bc); if (lot && !$id('inKet').value) $id('inKet').value='LOT : '+lot;
-          syncU($id('inCode').value, m.unit);
-        });
+        if ($id('inBc1')) {
+          $id('inBc1').addEventListener('input', () => {
+            const bc = $id('inBc1').value||''; const m = matchProd(bc);
+            if ($id('inGP')) $id('inGP').value=m.gtinPack;
+            if ($id('inGC')) $id('inGC').value=m.gtinCtn;
+            if (m.code && $id('inCode')) $id('inCode').value=m.code;
+            if (m.name && $id('inName')) $id('inName').value=m.name;
+            const exp = parseExp(bc); if (exp && $id('inExp')) $id('inExp').value=exp;
+            const lot = parseLot(bc); if (lot && $id('inKet') && !$id('inKet').value) $id('inKet').value='LOT : '+lot;
+            syncU($id('inCode')?$id('inCode').value:'', m.unit);
+          });
+        }
       }
 
-      $id('invSaveModalBtn').onclick = async () => {
-        let row;
-        if (isMake) {
-          const code = ($id('inCodeM').value||'').trim();
-          if (!findProd(code)) { $id('invModalErr').textContent = 'Kode Barang tidak ada di MASTER PRODUK.'; return; }
-          row = [$id('inTgl').value,$id('inPt').value,'',$id('inBc2').value,'','',code,$id('inNameM').value,$id('inQtyM').value,$id('inUnitM').value,fmtDate($id('inExpM').value),$id('inK1').value,$id('inK2').value,$id('inLoc').value,'NEW',$id('inUser').value,$id('inKet').value];
-        } else {
-          row = [$id('inTgl').value,$id('inPt').value,$id('inBc1').value,'',$id('inGP').value,$id('inGC').value,$id('inCode').value,$id('inName').value,$id('inQty').value,$id('inUnit').value,fmtDate($id('inExp').value),$id('inK1').value,$id('inK2').value,$id('inLoc').value,'NEW',$id('inUser').value,$id('inKet').value];
-        }
-        $id('invSaveModalBtn').disabled = true;
-        try {
-          const r = await inventoryApi({ action:'upsert_inventory', token:st.token, type:'IN', row:JSON.stringify(row) });
-          if (!r || !r.ok) throw new Error((r && r.message) || 'Gagal simpan.');
-          closeModal(); await onDone();
-        } catch(e) { $id('invModalErr').textContent = e.message; }
-        finally { $id('invSaveModalBtn').disabled = false; }
-      };
+      if ($id('invSaveModalBtn')) {
+        $id('invSaveModalBtn').onclick = async () => {
+          let row;
+          const v = (id) => ($id(id) ? $id(id).value : '');
+          if (isMake) {
+            const code = v('inCodeM').trim();
+            if (!findProd(code)) { if ($id('invModalErr')) $id('invModalErr').textContent = 'Kode Barang tidak ada di MASTER PRODUK.'; return; }
+            row = [v('inTgl'),v('inPt'),'',v('inBc2'),'','',code,v('inNameM'),v('inQtyM'),v('inUnitM'),fmtDate(v('inExpM')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
+          } else {
+            row = [v('inTgl'),v('inPt'),v('inBc1'),'',v('inGP'),v('inGC'),v('inCode'),v('inName'),v('inQty'),v('inUnit'),fmtDate(v('inExp')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
+          }
+          $id('invSaveModalBtn').disabled = true;
+          try {
+            const r = await inventoryApi({ action:'upsert_inventory', token:st.token, type:'IN', row:JSON.stringify(row) });
+            if (!r || !r.ok) throw new Error((r && r.message) || 'Gagal simpan.');
+            closeModal(); await onDone();
+          } catch(e) { if ($id('invModalErr')) $id('invModalErr').textContent = e.message; }
+          finally { if ($id('invSaveModalBtn')) $id('invSaveModalBtn').disabled = false; }
+        };
+      }
     }
 
     window.__renderInventoryPanel = async function() {
@@ -2005,15 +2016,30 @@
         ${isIn?'<div class="inv-tab-bar"><button type="button" class="inv-tab-btn active" id="invT1">1. IN BARCODE</button><button type="button" class="inv-tab-btn" id="invT2">2. IN MAKE BARCODE</button></div>':''}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <input id="invQ" class="search-input" placeholder="Cari cepat semua kolom..." />
-          <div class="pager-group"><button type="button" class="pager-btn" id="invL">← Geser Kiri</button><button type="button" class="pager-btn" id="invR">Geser Kanan →</button></div>
+          <div class="pager-group"><button type="button" class="pager-btn" id="invL">&#8592; Geser Kiri</button><button type="button" class="pager-btn" id="invR">Geser Kanan &#8594;</button></div>
         </div>
         <div class="tarikan-scroll" id="invSc" style="margin-top:10px;"><table><thead><tr id="invH"></tr><tr id="invF" class="rn-col-filter-row"></tr></thead><tbody id="invTb"></tbody></table></div>
       `;
       const loadRows = async () => {
         const r = await inventoryApi({ action:'inventory_meta', token:st.token, type:subKey });
-        if (!r || !r.ok) { if($id('invBadge')) $id('invBadge').textContent='Error API'; if($id('invTb')) $id('invTb').innerHTML=`<tr><td>${esc((r&&r.message)||'Gagal memuat.')}</td></tr>`; return; }
-        const { sheetName, headers=[], rows=[] } = r.meta || {};
-        if ($id('invBadge')) $id('invBadge').textContent = `${sheetName} · ${rows.length} Baris`;
+        if (!r || !r.ok) {
+          if ($id('invBadge')) $id('invBadge').textContent='Error API';
+          if ($id('invTb')) $id('invTb').innerHTML=`<tr><td>${esc((r&&r.message)||'Gagal memuat.')}</td></tr>`;
+          return;
+        }
+        const m = r.meta || {};
+        if (m.ptList || m.products || m.units || m.kategori1 || m.locations) {
+          meta = {
+            ptList: m.ptList && m.ptList.length ? m.ptList : meta.ptList,
+            products: m.products || meta.products,
+            units: m.units || meta.units,
+            kategori1: m.kategori1 && m.kategori1.length ? m.kategori1 : meta.kategori1,
+            kategori2Rows: m.kategori2Rows || meta.kategori2Rows,
+            locations: m.locations || meta.locations
+          };
+        }
+        const { sheetName, headers=[], rows=[] } = m;
+        if ($id('invBadge')) $id('invBadge').textContent = `${sheetName || subKey} · ${rows.length} Baris`;
         const colF = {};
         if ($id('invH')) $id('invH').innerHTML = (isStock?'':'<th>Aksi</th>') + headers.map(h=>`<th>${esc(h)}</th>`).join('');
         if ($id('invF')) $id('invF').innerHTML = (isStock?'':'<th>Filter</th>') + headers.map((h,i)=>`<th><input class="rn-col-filter invCF" data-c="${i}" placeholder="Filter ${esc(h)}..." /></th>`).join('');
@@ -2039,7 +2065,7 @@
                   const rowValues = headers.map((_,i)=>{ const inp=ev.currentTarget.querySelector(`[name="col_${i}"]`); return inp?inp.value:''; });
                   const up = await inventoryApi({ action:'upsert_inventory', token:st.token, type:subKey, rowIndex:idx, row:JSON.stringify(rowValues) });
                   if (!up || !up.ok) { if($id('modalErr')) $id('modalErr').textContent=(up&&up.message)||'Gagal update.'; return; }
-                  $id('editModal').classList.remove('open');
+                  if ($id('editModal')) $id('editModal').classList.remove('open');
                   await loadRows();
                 });
               }
@@ -2051,10 +2077,10 @@
         document.querySelectorAll('.invCF').forEach(inp=>{ inp.oninput=()=>{ colF[Number(inp.dataset.c)]=inp.value; draw(); }; });
       };
       if (isIn) {
-        $id('invT1').onclick=()=>{ $id('invT1').classList.add('active'); $id('invT2').classList.remove('active'); openInForm('BARCODE',loadRows); };
-        $id('invT2').onclick=()=>{ $id('invT2').classList.add('active'); $id('invT1').classList.remove('active'); openInForm('MAKE',loadRows); };
-        $id('invB1').onclick=()=>openInForm('BARCODE',loadRows);
-        $id('invB2').onclick=()=>openInForm('MAKE',loadRows);
+        if ($id('invT1')) $id('invT1').onclick=()=>{ $id('invT1').classList.add('active'); $id('invT2').classList.remove('active'); openInForm('BARCODE',loadRows); };
+        if ($id('invT2')) $id('invT2').onclick=()=>{ $id('invT2').classList.add('active'); $id('invT1').classList.remove('active'); openInForm('MAKE',loadRows); };
+        if ($id('invB1')) $id('invB1').onclick=()=>openInForm('BARCODE',loadRows);
+        if ($id('invB2')) $id('invB2').onclick=()=>openInForm('MAKE',loadRows);
       }
       if ($id('invL')) $id('invL').onclick=()=>{ const b=$id('invSc'); if(b) b.scrollLeft=Math.max(0,b.scrollLeft-360); };
       if ($id('invR')) $id('invR').onclick=()=>{ const b=$id('invSc'); if(b) b.scrollLeft=b.scrollLeft+360); };
