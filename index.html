@@ -114,6 +114,12 @@
     .rn-col-filter { width: 100%; min-width: 95px; padding: 5px 7px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 12px; background: #fff; }
     .rn-col-filter:focus { outline: none; border-color: var(--teal); }
 
+    .inv-dash-compact { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 10px; }
+    .inv-status-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: #f8fafc; color: #1f2937; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; cursor: pointer; transition: .15s; }
+    .inv-status-pill:hover { border-color: var(--teal); background: #f0fdfa; }
+    .inv-status-pill.active { background: var(--teal); color: #fff; border-color: var(--teal); }
+    .inv-status-pill .cnt { background: rgba(15,23,42,.08); padding: 1px 6px; border-radius: 999px; font-size: 11px; }
+    .inv-status-pill.active .cnt { background: rgba(255,255,255,.24); color: #fff; }
     .inv-tab-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
     .inv-tab-btn { border: 1px solid var(--teal); background: #fff; color: var(--teal-dark); border-radius: 6px; padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer; }
     .inv-tab-btn.active { background: var(--teal); color: #fff; }
@@ -226,6 +232,28 @@
       <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px;">
         <button type="button" id="rnResetBtn" class="btn-sec">Reset Form</button>
         <button type="button" id="rnSaveBtn" class="btn-pri">Simpan Perubahan ke ROUTING NEW</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="invNewPopupModal" class="rn-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="rn-modal-card" style="max-width:1080px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+        <div>
+          <strong style="font-size:16px;">Daftar Barang Status NEW</strong>
+          <span class="badge" id="invNewPopupBadge" style="margin-left:8px;">0 Baris</span>
+        </div>
+        <button type="button" id="invCloseNewPopupBtn" class="btn-sec" style="padding:5px 10px;font-size:12px;">&#10005; Tutup</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <input id="invNewPopupQ" class="search-input" placeholder="Cari barang NEW (kode, nama, GTIN, lokasi)..." />
+        <span style="font-size:12px;color:#64748b;">Klik Edit untuk mengubah baris NEW langsung dari popup.</span>
+      </div>
+      <div class="tarikan-scroll" style="max-height:62vh;">
+        <table>
+          <thead><tr id="invNewPopupH"></tr></thead>
+          <tbody id="invNewPopupTb"></tbody>
+        </table>
       </div>
     </div>
   </div>
@@ -1949,15 +1977,49 @@
       });
       return out;
     }
+    function bindLocationFilterInput(inputId, listId) {
+      const inp = $id(inputId);
+      const listEl = $id(listId);
+      if (!inp || !listEl) return;
+      const opts = getLocationOptions();
+      const renderList = (open) => {
+        const q = String(inp.value || '').trim().toLowerCase();
+        const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+        const matches = terms.length
+          ? opts.filter(o => terms.every(t => `${o.value} ${o.label}`.toLowerCase().includes(t)))
+          : opts;
+        if (!matches.length) {
+          listEl.innerHTML = `<div class="combo-empty">Tidak ada lokasi cocok untuk "${esc(inp.value)}"</div>`;
+        } else {
+          listEl.innerHTML = matches.slice(0, 80).map(o =>
+            `<div class="combo-item" data-val="${esc(o.value)}">${esc(o.label)}</div>`
+          ).join('');
+          listEl.querySelectorAll('.combo-item').forEach(it => {
+            it.onmousedown = (ev) => {
+              ev.preventDefault();
+              inp.value = it.dataset.val || '';
+              listEl.classList.remove('open');
+            };
+          });
+        }
+        if (open) listEl.classList.add('open');
+        else listEl.classList.remove('open');
+      };
+      inp.addEventListener('focus', () => renderList(true));
+      inp.addEventListener('input', () => renderList(true));
+      inp.addEventListener('blur', () => setTimeout(() => listEl.classList.remove('open'), 140));
+    }
+
     function matchProd(bc) {
       const t = String(bc || '').trim();
       const digits = normalizeDigits(t);
       const up = t.toUpperCase();
       let gPack = '', gCtn = '', hit = null, matchedAsCtn = false;
 
+      // 1. Prioritas utama: cocokkan GTIN Pack / GTIN Karton dari MASTER PRODUK
       for (const p of (meta.products || [])) {
-        const gp = getProdField(p, ['gtinPack','gtin_pack','gtinpack','ean','barcodePack','barcode_pack']);
-        const gc = getProdField(p, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton','barcodeCtn','barcode_ctn']);
+        const gp = getProdField(p, ['gtinPack','gtin_pack','gtinpack','ean','barcodePack','barcode_pack','gtin1','gtin']);
+        const gc = getProdField(p, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton','barcodeCtn','barcode_ctn','gtin2']);
         const gpD = normalizeDigits(gp);
         const gcD = normalizeDigits(gc);
         if (gp && (t.includes(gp) || (gpD && digits.includes(gpD)))) {
@@ -1977,8 +2039,8 @@
 
       if (!hit && firstDigits) {
         for (const p of (meta.products || [])) {
-          const gp = getProdField(p, ['gtinPack','gtin_pack','gtinpack','ean']);
-          const gc = getProdField(p, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton']);
+          const gp = getProdField(p, ['gtinPack','gtin_pack','gtinpack','ean','gtin1','gtin']);
+          const gc = getProdField(p, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton','gtin2']);
           const gpD = normalizeDigits(gp);
           const gcD = normalizeDigits(gc);
           if (gpD && gpD === firstDigits) { gPack = gp; hit = p; matchedAsCtn = false; break; }
@@ -1993,13 +2055,9 @@
         }) || null;
       }
 
-      let parsedName = '';
       if (hit) {
-        gPack = gPack || getProdField(hit, ['gtinPack','gtin_pack','gtinpack','ean']);
-        gCtn = gCtn || getProdField(hit, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton']);
-        parsedName = getProdField(hit, ['name','nama','namaBarang','nama_barang','productName','product_name']);
-      } else if (parts.length >= 2) {
-        parsedName = parts[1] || '';
+        gPack = gPack || getProdField(hit, ['gtinPack','gtin_pack','gtinpack','ean','gtin1','gtin']);
+        gCtn = gCtn || getProdField(hit, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton','gtin2']);
       }
 
       if (!matchedAsCtn && firstDigits && (!gPack || firstDigits !== normalizeDigits(gPack))) {
@@ -2012,14 +2070,18 @@
       }
 
       const hitCode = hit ? getProdField(hit, ['code','kode','kodeBarang','kode_barang','sku']) : '';
+      const hitName = hit ? getProdField(hit, ['name','nama','namaBarang','nama_barang','productName','product_name']) : '';
       const hitUnit = hit ? getProdField(hit, ['unit','uom','satuan','unitName','unit_name']) : '';
+
+      // Nama barang diambil dari kode barang (master) jika ketemu; fallback ke barcode jika belum ada di master
+      const resolvedName = hitName || (parts.length >= 2 ? (parts[1] || '') : '');
 
       return {
         gtinPack: gPack,
         gtinCtn: gCtn,
         isCtn: matchedAsCtn,
         code: hitCode,
-        name: parsedName,
+        name: resolvedName,
         unit: hitUnit
       };
     }
@@ -2094,7 +2156,6 @@
       const isMake = mode === 'MAKE';
       const user = (st.user && st.user.id) ? st.user.id : 'USER';
       const k1s = meta.kategori1 && meta.kategori1.length ? meta.kategori1 : ['DOMESTIK','INTERNATIONAL'];
-      const locOpts = getLocationOptions();
       if ($id('invModalTitle')) $id('invModalTitle').textContent = isMake ? 'IN — 2. IN MAKE BARCODE' : 'IN — 1. IN BARCODE';
       if ($id('invModalErr')) $id('invModalErr').textContent = '';
       if ($id('invModalBody')) {
@@ -2103,8 +2164,8 @@
             <div><label>Tanggal</label><input id="inTgl" value="${esc(nowStr())}" readonly style="background:#f1f5f9" /></div>
             <div><label>PT</label><select id="inPt">${(meta.ptList||[]).map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
             <div><label>Barcode 1</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
-            <div><label>Kode Barang (Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode (mis. GRBA0033)..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>{ const c=getProdField(p,['code','kode','kodeBarang','kode_barang','sku']); const n=getProdField(p,['name','nama','namaBarang','nama_barang']); return `<option value="${esc(c)}">${esc(n)}</option>`; }).join('')}</datalist></div>
-            <div><label>Nama Barang (Master)</label><input id="inNameM" readonly style="background:#f1f5f9" /></div>
+            <div><label>Kode Barang (VLOOKUP Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode (mis. GRBA0033)..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>{ const c=getProdField(p,['code','kode','kodeBarang','kode_barang','sku']); const n=getProdField(p,['name','nama','namaBarang','nama_barang']); return `<option value="${esc(c)}">${esc(n)}</option>`; }).join('')}</datalist></div>
+            <div><label>Nama Barang (Dari Kode Barang)</label><input id="inNameM" readonly style="background:#f1f5f9" /></div>
             <div><label>Qty</label><input id="inQtyM" type="number" step="any" /></div>
             <div><label>Unit (Master)</label><select id="inUnitM"></select></div>
             <div><label>Expired Date (DD MMM YYYY)</label><input id="inExpM" placeholder="28 Feb 2028" /></div>
@@ -2112,7 +2173,7 @@
             <div><label>ALERGEN</label><input id="inAlgM" /></div>
             <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
             <div><label>Kategori 2</label><select id="inK2"></select></div>
-            <div><label>Lokasi (Master Lokasi)</label><select id="inLoc">${locOpts.map(l=>`<option value="${esc(l.value)}">${esc(l.label)}</option>`).join('')}</select></div>
+            <div class="combo-wrap"><label>Lokasi (Ketik / Filter Master Lokasi)</label><input id="inLoc" autocomplete="off" placeholder="Ketik lokasi (mis. 19.A, CONTAINER)..." /><div id="inLocList" class="combo-list" role="listbox"></div></div>
             <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
             <div><label>Keterangan</label><input id="inKet" /></div>
           </div>
@@ -2131,14 +2192,14 @@
             <div><label>Barcode 2</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
             <div><label>GTIN Pack</label><input id="inGP" readonly style="background:#f1f5f9" /></div>
             <div><label>GTIN Karton</label><input id="inGC" readonly style="background:#f1f5f9" /></div>
-            <div><label>Kode Barang (Dari GTIN / Master)</label><input id="inCode" readonly style="background:#f1f5f9" /></div>
-            <div><label>Nama Barang (Dari GTIN / Master)</label><input id="inName" readonly style="background:#f1f5f9" /></div>
+            <div><label>Kode Barang (Dari GTIN)</label><input id="inCode" readonly style="background:#f1f5f9" /></div>
+            <div><label>Nama Barang (Dari Kode Barang)</label><input id="inName" readonly style="background:#f1f5f9" /></div>
             <div><label>Qty</label><input id="inQty" type="number" step="any" /></div>
             <div><label>Unit (Master)</label><select id="inUnit"></select></div>
             <div><label>Expired Date (DD MMM YYYY)</label><input id="inExp" placeholder="28 Feb 2028" /></div>
             <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
             <div><label>Kategori 2</label><select id="inK2"></select></div>
-            <div><label>Lokasi (Master Lokasi)</label><select id="inLoc">${locOpts.map(l=>`<option value="${esc(l.value)}">${esc(l.label)}</option>`).join('')}</select></div>
+            <div class="combo-wrap"><label>Lokasi (Ketik / Filter Master Lokasi)</label><input id="inLoc" autocomplete="off" placeholder="Ketik lokasi (mis. 19.A, CONTAINER)..." /><div id="inLocList" class="combo-list" role="listbox"></div></div>
             <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
             <div><label>Keterangan</label><input id="inKet" /></div>
           </div>
@@ -2153,6 +2214,7 @@
         `;
       }
       if ($id('invModal')) $id('invModal').classList.add('open');
+      bindLocationFilterInput('inLoc', 'inLocList');
       const syncK2 = () => {
         const k1 = ($id('inK1') ? $id('inK1').value : '').toUpperCase();
         const opts = KAT2[k1] || Array.from(new Set((meta.kategori2Rows||[]).filter(x=>!k1||x.k1===k1).map(x=>x.k2)));
@@ -2198,15 +2260,17 @@
           if ($id('inGP')) $id('inGP').value = m.gtinPack;
           if ($id('inGC')) $id('inGC').value = m.gtinCtn;
           if ($id('inCode')) $id('inCode').value = m.code;
-          if ($id('inName')) $id('inName').value = m.name;
+          const prByCode = m.code ? findProd(m.code) : null;
+          const finalName = prByCode ? getProdField(prByCode, ['name','nama','namaBarang','nama_barang','productName','product_name']) : m.name;
+          if ($id('inName')) $id('inName').value = finalName;
           const exp = parseExp(bc); if (exp && $id('inExp')) $id('inExp').value = exp;
           const lot = parseLot(bc); if (lot && $id('inKet') && !$id('inKet').value) $id('inKet').value = 'LOT : ' + lot;
           syncU(m.code, m.unit);
           const stEl = $id('invScanStatus');
           if (stEl) {
-            if (m.code || m.name) {
+            if (m.code || finalName) {
               stEl.style.color = '#0f766e';
-              stEl.textContent = `Terdeteksi: ${m.code || '-'} — ${m.name || '-'} (${m.isCtn ? 'GTIN CTN' : 'GTIN Pack'})`;
+              stEl.textContent = `Terdeteksi: ${m.code || '-'} — ${finalName || '-'} (${m.isCtn ? 'GTIN CTN' : 'GTIN Pack'})`;
             } else {
               stEl.style.color = '#b45309';
               stEl.textContent = 'GTIN belum cocok di MASTER PRODUK — pastikan GTIN Pack/CTN sudah terdaftar di master.';
@@ -2262,10 +2326,10 @@
       if (!panel) return;
       panel.innerHTML = `
         <div class="meta-row">
-          <div><h3 style="margin:0">Inventory — ${esc(subKey)}</h3><div style="font-size:12px;color:#64748b;margin-top:2px;">${isStock?'Read-Only (STOCK)':'Edit baris · Filter per kolom'}</div></div>
+          <div><h3 style="margin:0">Inventory — ${esc(subKey)}</h3><div style="font-size:12px;color:#64748b;margin-top:2px;">${isStock?'Read-Only (STOCK)':'Edit baris · Filter per kolom · Sort Terbaru & NEW di atas'}</div></div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span class="badge" id="invBadge">Memuat...</span>${isIn?'<button type="button" id="invB1" class="pill-btn" style="background:var(--green);margin-left:0">+ IN BARCODE</button><button type="button" id="invB2" class="pill-btn" style="background:#0b8793;margin-left:0">+ IN MAKE BARCODE</button>':''}</div>
         </div>
-        ${isIn?'<div id="invDash" class="rn-dash-grid" style="grid-template-columns:repeat(3,minmax(140px,1fr));margin:8px 0 12px;"><button type="button" class="rn-stat-card active" data-st="ALL"><div class="rn-stat-label">PRODUK ALL</div><div class="rn-stat-val" id="invCntAll">0</div></button><button type="button" class="rn-stat-card" data-st="NEW"><div class="rn-stat-label">NEW</div><div class="rn-stat-val" id="invCntNew">0</div></button><button type="button" class="rn-stat-card" data-st="FINISH"><div class="rn-stat-label">FINISH</div><div class="rn-stat-val" id="invCntFinish">0</div></button></div>':''}
+        ${isIn?'<div id="invDash" class="inv-dash-compact"><button type="button" class="inv-status-pill active" data-st="ALL">PRODUK ALL <span class="cnt" id="invCntAll">0</span></button><button type="button" class="inv-status-pill" data-st="NEW">NEW <span class="cnt" id="invCntNew">0</span></button><button type="button" class="inv-status-pill" data-st="FINISH">FINISH <span class="cnt" id="invCntFinish">0</span></button></div>':''}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <input id="invQ" class="search-input" placeholder="Cari cepat semua kolom..." />
           <div class="pager-group"><button type="button" class="pager-btn" id="invL">&#8592; Geser Kiri</button><button type="button" class="pager-btn" id="invR">Geser Kanan &#8594;</button></div>
@@ -2273,6 +2337,69 @@
         <div class="tarikan-scroll" id="invSc" style="margin-top:10px;"><table><thead><tr id="invH"></tr><tr id="invF" class="rn-col-filter-row"></tr></thead><tbody id="invTb"></tbody></table></div>
       `;
       let statusColIdx = 14, statusFilter = 'ALL';
+      let currentHeaders = [], currentRows = [], currentSheetName = subKey;
+
+      const parseRowDateScore = (v) => {
+        const raw = String((v && v[0]) ?? '').trim();
+        if (!raw) return 0;
+        const m = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+        if (m) {
+          const d = new Date(Number(m[3]), Number(m[1])-1, Number(m[2]), Number(m[4]||0), Number(m[5]||0), Number(m[6]||0));
+          if (!isNaN(d.getTime())) return d.getTime();
+        }
+        const t = Date.parse(raw);
+        return isNaN(t) ? 0 : t;
+      };
+
+      const openEditForRow = (idx) => {
+        const found = currentRows.find(x => Number(x.rowIndex) === Number(idx));
+        if (typeof openEditModal === 'function') {
+          openEditModal(currentSheetName, currentHeaders, idx, found?(found.values||[]):[], async (ev)=>{
+            ev.preventDefault();
+            const rowValues = currentHeaders.map((_,i)=>{ const inp=ev.currentTarget.querySelector(`[name="col_${i}"]`); return inp?inp.value:''; });
+            const up = await inventoryApi({ action:'upsert_inventory', token:st.token, type:subKey, rowIndex:idx, row:JSON.stringify(rowValues) });
+            if (!up || !up.ok) { if($id('modalErr')) $id('modalErr').textContent=(up&&up.message)||'Gagal update.'; return; }
+            if ($id('editModal')) $id('editModal').classList.remove('open');
+            await loadRows();
+            if ($id('invNewPopupModal') && $id('invNewPopupModal').classList.contains('open')) renderNewPopupTable();
+          });
+        }
+      };
+
+      const renderNewPopupTable = () => {
+        const q = ($id('invNewPopupQ') ? $id('invNewPopupQ').value : '').toLowerCase().trim();
+        const newList = currentRows.filter(x => {
+          const v = x.values || [];
+          const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
+          if (stVal !== 'NEW') return false;
+          if (q && !v.some(c => String(c ?? '').toLowerCase().includes(q))) return false;
+          return true;
+        });
+        if ($id('invNewPopupBadge')) $id('invNewPopupBadge').textContent = `${newList.length} Baris NEW`;
+        if ($id('invNewPopupH')) $id('invNewPopupH').innerHTML = (isStock?'':'<th>Aksi</th>') + currentHeaders.map(h=>`<th>${esc(h)}</th>`).join('');
+        if ($id('invNewPopupTb')) {
+          $id('invNewPopupTb').innerHTML = newList.map(x => {
+            const v = x.values || [];
+            return '<tr>'+(isStock?'':`<td><button type="button" class="act-btn edit-btn invNewE" data-r="${x.rowIndex}">Edit</button></td>`)+currentHeaders.map((_,i)=>`<td>${esc(v[i]??'')}</td>`).join('')+'</tr>';
+          }).join('') || `<tr><td colspan="${currentHeaders.length+(isStock?0:1)}">Tidak ada barang berstatus NEW.</td></tr>`;
+          document.querySelectorAll('.invNewE').forEach(btn => {
+            btn.onclick = () => openEditForRow(Number(btn.dataset.r));
+          });
+        }
+      };
+
+      const openNewPopup = () => {
+        if ($id('invNewPopupQ')) $id('invNewPopupQ').value = '';
+        renderNewPopupTable();
+        if ($id('invNewPopupModal')) $id('invNewPopupModal').classList.add('open');
+      };
+      if ($id('invCloseNewPopupBtn')) {
+        $id('invCloseNewPopupBtn').onclick = () => {
+          if ($id('invNewPopupModal')) $id('invNewPopupModal').classList.remove('open');
+        };
+      }
+      if ($id('invNewPopupQ')) $id('invNewPopupQ').oninput = renderNewPopupTable;
+
       const loadRows = async () => {
         const r = await inventoryApi({ action:'inventory_meta', token:st.token, type:subKey });
         if (!r || !r.ok) {
@@ -2292,28 +2419,42 @@
           };
         }
         const { sheetName, headers=[], rows=[] } = m;
-        if ($id('invBadge')) $id('invBadge').textContent = `${sheetName || subKey} · ${rows.length} Baris`;
+        currentSheetName = sheetName || subKey;
+        currentHeaders = headers;
         statusColIdx = Math.max(0, headers.findIndex(h => String(h||'').trim().toUpperCase() === 'STATUS'));
+
+        // Sort: NEW selalu di atas, lalu kedatangan terbaru ke terlama
+        currentRows = rows.slice().sort((a, b) => {
+          const va = a.values || [], vb = b.values || [];
+          const sa = String(va[statusColIdx] ?? va[14] ?? '').trim().toUpperCase() === 'NEW' ? 0 : 1;
+          const sb = String(vb[statusColIdx] ?? vb[14] ?? '').trim().toUpperCase() === 'NEW' ? 0 : 1;
+          if (sa !== sb) return sa - sb;
+          const da = parseRowDateScore(va), db = parseRowDateScore(vb);
+          if (da !== db) return db - da;
+          return Number(b.rowIndex || 0) - Number(a.rowIndex || 0);
+        });
+
+        if ($id('invBadge')) $id('invBadge').textContent = `${currentSheetName} · ${currentRows.length} Baris`;
         const updateDash = () => {
           if (!isIn) return;
           let cntNew = 0, cntFinish = 0;
-          rows.forEach(x => {
+          currentRows.forEach(x => {
             const v = x.values || [];
             const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
             if (stVal === 'NEW') cntNew++;
             else if (stVal === 'FINISH' || stVal === 'DONE' || stVal === 'SELESAI') cntFinish++;
           });
-          if ($id('invCntAll')) $id('invCntAll').textContent = String(rows.length);
+          if ($id('invCntAll')) $id('invCntAll').textContent = String(currentRows.length);
           if ($id('invCntNew')) $id('invCntNew').textContent = String(cntNew);
           if ($id('invCntFinish')) $id('invCntFinish').textContent = String(cntFinish);
         };
         updateDash();
         const colF = {};
-        if ($id('invH')) $id('invH').innerHTML = (isStock?'':'<th>Aksi</th>') + headers.map(h=>`<th>${esc(h)}</th>`).join('');
-        if ($id('invF')) $id('invF').innerHTML = (isStock?'':'<th>Filter</th>') + headers.map((h,i)=>`<th><input class="rn-col-filter invCF" data-c="${i}" placeholder="Filter ${esc(h)}..." /></th>`).join('');
+        if ($id('invH')) $id('invH').innerHTML = (isStock?'':'<th>Aksi</th>') + currentHeaders.map(h=>`<th>${esc(h)}</th>`).join('');
+        if ($id('invF')) $id('invF').innerHTML = (isStock?'':'<th>Filter</th>') + currentHeaders.map((h,i)=>`<th><input class="rn-col-filter invCF" data-c="${i}" placeholder="Filter ${esc(h)}..." /></th>`).join('');
         const draw = () => {
           const q = ($id('invQ')?$id('invQ').value:'').toLowerCase().trim();
-          const list = rows.filter(x=>{
+          const list = currentRows.filter(x=>{
             const v=x.values||[];
             if (isIn && statusFilter !== 'ALL') {
               const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
@@ -2321,28 +2462,15 @@
               if (statusFilter === 'FINISH' && !(stVal === 'FINISH' || stVal === 'DONE' || stVal === 'SELESAI')) return false;
             }
             if (q && !v.some(c=>String(c??'').toLowerCase().includes(q))) return false;
-            for (let i=0;i<headers.length;i++){ const f=String(colF[i]||'').trim().toLowerCase(); if(f && !String(v[i]??'').toLowerCase().includes(f)) return false; }
+            for (let i=0;i<currentHeaders.length;i++){ const f=String(colF[i]||'').trim().toLowerCase(); if(f && !String(v[i]??'').toLowerCase().includes(f)) return false; }
             return true;
           });
           if ($id('invTb')) $id('invTb').innerHTML = list.slice(0,300).map(x=>{
             const v=x.values||[];
-            return '<tr>'+(isStock?'':`<td><button type="button" class="act-btn edit-btn invE" data-r="${x.rowIndex}">Edit</button></td>`)+headers.map((_,i)=>`<td>${esc(v[i]??'')}</td>`).join('')+'</tr>';
-          }).join('') || `<tr><td colspan="${headers.length+(isStock?0:1)}">Tidak ada data.</td></tr>`;
+            return '<tr>'+(isStock?'':`<td><button type="button" class="act-btn edit-btn invE" data-r="${x.rowIndex}">Edit</button></td>`)+currentHeaders.map((_,i)=>`<td>${esc(v[i]??'')}</td>`).join('')+'</tr>';
+          }).join('') || `<tr><td colspan="${currentHeaders.length+(isStock?0:1)}">Tidak ada data.</td></tr>`;
           document.querySelectorAll('.invE').forEach(btn=>{
-            btn.onclick = () => {
-              const idx = Number(btn.dataset.r);
-              const found = rows.find(x=>Number(x.rowIndex)===idx);
-              if (typeof openEditModal === 'function') {
-                openEditModal(sheetName, headers, idx, found?(found.values||[]):[], async (ev)=>{
-                  ev.preventDefault();
-                  const rowValues = headers.map((_,i)=>{ const inp=ev.currentTarget.querySelector(`[name="col_${i}"]`); return inp?inp.value:''; });
-                  const up = await inventoryApi({ action:'upsert_inventory', token:st.token, type:subKey, rowIndex:idx, row:JSON.stringify(rowValues) });
-                  if (!up || !up.ok) { if($id('modalErr')) $id('modalErr').textContent=(up&&up.message)||'Gagal update.'; return; }
-                  if ($id('editModal')) $id('editModal').classList.remove('open');
-                  await loadRows();
-                });
-              }
-            };
+            btn.onclick = () => openEditForRow(Number(btn.dataset.r));
           });
         };
         draw();
@@ -2352,12 +2480,14 @@
       if (isIn) {
         if ($id('invB1')) $id('invB1').onclick=()=>openInForm('BARCODE',loadRows);
         if ($id('invB2')) $id('invB2').onclick=()=>openInForm('MAKE',loadRows);
-        document.querySelectorAll('#invDash .rn-stat-card').forEach(btn => {
+        document.querySelectorAll('#invDash .inv-status-pill').forEach(btn => {
           btn.onclick = () => {
-            document.querySelectorAll('#invDash .rn-stat-card').forEach(b => b.classList.remove('active'));
+            const stKey = btn.dataset.st || 'ALL';
+            document.querySelectorAll('#invDash .inv-status-pill').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
-            statusFilter = btn.dataset.st || 'ALL';
+            statusFilter = stKey;
             if ($id('invQ')) $id('invQ').dispatchEvent(new Event('input'));
+            if (stKey === 'NEW') openNewPopup();
           };
         });
       }
@@ -2366,7 +2496,5 @@
       await loadRows();
     };
   })();
-  </script>
-
   </body>
 </html>
