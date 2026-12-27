@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230b8793%22/><text x=%2216%22 y=%2222%22 font-size=%2214%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%23fff%22>GR</text></svg>" />
-  <title>GREEN REBEL — WH System</title>
+  <title>GREEN REBEL — WH System (v56)</title>
   <style>
     :root { --teal: #0b8793; --teal-dark: #086770; --green: #16a34a; --bg: #f4f6f8; --border: #dce3e8; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
@@ -85,7 +85,7 @@
     .pager-btn:hover:not(:disabled) { background: #e2e8f0; }
     .pager-btn.active { background: var(--teal); color: #fff; border-color: var(--teal); }
     .pager-btn:disabled { opacity: .45; cursor: not-allowed; }
-    .tarikan-scroll { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+    .tarikan-scroll { max-height: 62vh; min-height: 160px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
     .tarikan-scroll table { margin-top: 0; }
     .tarikan-scroll thead th { position: sticky; top: 0; z-index: 2; }
 
@@ -1599,7 +1599,7 @@
         }
       }
 
-      const RN_CACHE_KEY = 'wh_rn_meta_cache_v1';
+      const RN_CACHE_KEY = 'wh_rn_meta_cache_v56';
       function applyMetaToUi(nextMeta) {
         meta = nextMeta || meta;
         if ($('rnBadge')) $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || (meta.rows || []).length} Baris`;
@@ -2436,7 +2436,9 @@
       }
     }
 
+    let __invRenderSeq = 0;
     window.__renderInventoryPanel = async function() {
+      const mySeq = ++__invRenderSeq;
       const st = window.__whState || (typeof state !== 'undefined' ? state : {});
       const subKey = String(st.activeSubmenu || 'STOCK').trim().toUpperCase();
       const isStock = subKey === 'STOCK' || subKey === 'INVENTORY READY';
@@ -2580,7 +2582,7 @@
         }
       };
 
-      const invCacheKey = 'wh_inv_cache_' + subKey;
+      const invCacheKey = 'wh_inv_cache_v56_' + subKey;
       const applyInvMeta = (m) => {
         if (m.ptList || m.products || m.units || m.kategori1 || m.locations) {
           meta = {
@@ -2592,9 +2594,11 @@
             locations: (m.locations && m.locations.length) ? m.locations : meta.locations
           };
         }
-        const { sheetName, headers=[], rows=[] } = m;
-        currentSheetName = sheetName || subKey;
-        currentHeaders = headers;
+        const sheetName = m.sheetName || subKey;
+        const headers = Array.isArray(m.headers) ? m.headers : [];
+        const rows = Array.isArray(m.rows) ? m.rows : [];
+        currentSheetName = sheetName;
+        currentHeaders = headers.length ? headers : (rows[0] && Array.isArray(rows[0].values) ? rows[0].values.map((_, i) => 'Kolom ' + (i+1)) : []);
         statusColIdx = Math.max(0, headers.findIndex(h => String(h||'').trim().toUpperCase() === 'STATUS'));
 
         currentRows = rows.slice().sort((a, b) => {
@@ -2640,12 +2644,23 @@
             }
           }
         } catch (_) {}
-        const r = await inventoryApi({ action:'inventory_meta', token:st.token, type:subKey });
+        const typeParam = subKey === 'OUT CLOTER' ? 'OUT_CLOTER' : subKey;
+        let r = await inventoryApi({ action:'inventory_meta', token:st.token, type:typeParam });
+        if ((!r || !r.ok || !(r.meta && Array.isArray(r.meta.rows) && r.meta.rows.length)) && typeof api === 'function') {
+          const sheetGuess = subKey === 'STOCK' ? 'STOCK' : (subKey === 'OUT CLOTER' ? 'OUT CLOTER' : subKey);
+          try {
+            const fb = await api({ action:'sheet', token:st.token, name:sheetGuess });
+            if (fb && fb.ok && fb.data && Array.isArray(fb.data.rows) && fb.data.rows.length) {
+              r = { ok: true, meta: { sheetName: sheetGuess, headers: fb.data.headers || [], rows: fb.data.rows } };
+            }
+          } catch (_) {}
+        }
         if (!r || !r.ok) {
           if ($id('invBadge')) $id('invBadge').textContent='Error API';
           if ($id('invTb')) $id('invTb').innerHTML=`<tr><td>${esc((r&&r.message)||'Gagal memuat.')}</td></tr>`;
           return;
         }
+        if (mySeq !== __invRenderSeq) return;
         const m = r.meta || {};
         try { sessionStorage.setItem(invCacheKey, JSON.stringify({ ts: Date.now(), meta: m })); } catch (_) {}
         applyInvMeta(m);
