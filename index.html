@@ -1925,13 +1925,29 @@
           return String(p[k]).trim();
         }
       }
+      const lowerMap = {};
+      Object.keys(p).forEach(k => {
+        lowerMap[String(k).toLowerCase().replace(/[^a-z0-9]/g, '')] = p[k];
+      });
+      for (const k of keys) {
+        const nk = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (lowerMap[nk] !== undefined && lowerMap[nk] !== null && String(lowerMap[nk]).trim() !== '') {
+          return String(lowerMap[nk]).trim();
+        }
+      }
       return '';
     }
+    function normCode(v) {
+      return String(v || '').trim().toUpperCase().replace(/\s+/g, '');
+    }
     function findProd(code) {
-      const up = String(code || '').trim().toUpperCase();
+      const up = normCode(code);
       if (!up) return null;
       return (meta.products || []).find(p => {
-        const c = getProdField(p, ['code','kode','kodeBarang','kode_barang','sku','itemCode','item_code']).toUpperCase();
+        const c = normCode(getProdField(p, [
+          'code','kode','kodeBarang','kode_barang','sku','itemCode','item_code',
+          'KODE','KODE BARANG','KODE_BARANG','Kode','Kode Barang'
+        ]));
         return c === up;
       }) || null;
     }
@@ -1963,8 +1979,8 @@
       locs.forEach(item => {
         if (typeof item === 'object' && item !== null) {
           addItem(
-            item.area || item.AREA || item.group || '',
-            item.lokasi || item.LOKASI || item.location || item.name || item.code || ''
+            item.area || item.AREA || item.group || item.kategori || '',
+            item.lokasi || item.LOKASI || item.location || item.name || item.code || item.b || ''
           );
         } else {
           const s = String(item || '').trim();
@@ -2217,6 +2233,21 @@
       }
       if ($id('invModal')) $id('invModal').classList.add('open');
       bindLocationFilterInput('inLoc', 'inLocList');
+      if ((!meta.locations || meta.locations.length <= 65) && typeof api === 'function') {
+        const stObj = window.__whState || (typeof state !== 'undefined' ? state : {});
+        api({ action:'sheet', token: stObj.token || '', name:'MASTER LOKASI' }).then(res => {
+          if (res && res.ok && res.data && Array.isArray(res.data.rows)) {
+            const loaded = res.data.rows.map(r => {
+              const v = Array.isArray(r.values) ? r.values : r;
+              return { area: String(v[0]||'').trim(), lokasi: String(v[1]||'').trim() };
+            }).filter(x => x.lokasi);
+            if (loaded.length) {
+              meta.locations = loaded;
+              bindLocationFilterInput('inLoc', 'inLocList');
+            }
+          }
+        }).catch(() => {});
+      }
       const syncK2 = () => {
         const k1 = ($id('inK1') ? $id('inK1').value : '').toUpperCase();
         const opts = KAT2[k1] || Array.from(new Set((meta.kategori2Rows||[]).filter(x=>!k1||x.k1===k1).map(x=>x.k2)));
@@ -2225,11 +2256,10 @@
       if ($id('inK1')) { $id('inK1').onchange = syncK2; syncK2(); }
 
       if (isMake) {
-        const upd = () => {
-          const code = ($id('inCodeM') ? $id('inCodeM').value : '').trim();
-          const pr = findProd(code);
-          const name = pr ? getProdField(pr, ['name','nama','namaBarang','nama_barang','productName','product_name']) : '';
-          const prUnit = pr ? getProdField(pr, ['unit','uom','satuan','unitName','unit_name']) : '';
+        let lastFetchedCode = '';
+        const applyMakeProduct = (code, pr) => {
+          const name = pr ? getProdField(pr, ['name','nama','namaBarang','nama_barang','productName','product_name','NAMA','NAMA BARANG']) : '';
+          const prUnit = pr ? getProdField(pr, ['unit','uom','satuan','unitName','unit_name','UNIT','SATUAN']) : '';
           if ($id('inNameM')) $id('inNameM').value = name;
           const us = getUnitsForProduct(code, prUnit);
           const prev = $id('inUnitM') ? $id('inUnitM').value : '';
@@ -2241,6 +2271,41 @@
           const unitVal = $id('inUnitM') ? $id('inUnitM').value : '';
           if ($id('inBc2')) {
             $id('inBc2').value = `${code}#${name}#AD : ${fmtDate(new Date())}##ED : ${fmtDate($id('inExpM')?$id('inExpM').value:'')}#LOT : ${($id('inLotM')?$id('inLotM').value:'').trim()}#ALERGEN : ${($id('inAlgM')?$id('inAlgM').value:'').trim()}#${($id('inQtyM')?$id('inQtyM').value:'').trim()}#${unitVal}`;
+          }
+        };
+        const upd = () => {
+          const code = ($id('inCodeM') ? $id('inCodeM').value : '').trim();
+          const pr = findProd(code);
+          applyMakeProduct(code, pr);
+          const nc = normCode(code);
+          if (!pr && nc.length >= 4 && nc !== lastFetchedCode && typeof api === 'function') {
+            lastFetchedCode = nc;
+            const stObj = window.__whState || (typeof state !== 'undefined' ? state : {});
+            api({ action:'sheet', token: stObj.token || '', name:'MASTER PRODUK' }).then(res => {
+              if (res && res.ok && res.data && Array.isArray(res.data.headers) && Array.isArray(res.data.rows)) {
+                const h = res.data.headers.map(x => String(x||'').trim().toLowerCase());
+                const cIdx = h.findIndex(x => x.includes('kode') || x === 'code' || x === 'sku');
+                const nIdx = h.findIndex(x => x.includes('nama') || x.includes('name') || x.includes('produk'));
+                const uIdx = h.findIndex(x => x.includes('unit') || x.includes('satuan') || x.includes('uom'));
+                const gpIdx = h.findIndex(x => x.includes('pack') || x.includes('ean'));
+                const gcIdx = h.findIndex(x => x.includes('ctn') || x.includes('karton'));
+                const mapped = res.data.rows.map(r => {
+                  const v = Array.isArray(r.values) ? r.values : r;
+                  return {
+                    code: cIdx >= 0 ? v[cIdx] : v[0],
+                    name: nIdx >= 0 ? v[nIdx] : v[1],
+                    unit: uIdx >= 0 ? v[uIdx] : '',
+                    gtinPack: gpIdx >= 0 ? v[gpIdx] : '',
+                    gtinCtn: gcIdx >= 0 ? v[gcIdx] : ''
+                  };
+                });
+                if (mapped.length) {
+                  meta.products = mapped;
+                  const pr2 = findProd(code);
+                  if (pr2) applyMakeProduct(code, pr2);
+                }
+              }
+            }).catch(() => {});
           }
         };
         ['inCodeM','inQtyM','inUnitM','inExpM','inLotM','inAlgM'].forEach(id => {
@@ -2257,6 +2322,7 @@
           }
         };
         syncU('', '');
+        let masterProdLoaded = false;
         const applyBarcode = (bc) => {
           const m = matchProd(bc);
           if ($id('inGP')) $id('inGP').value = m.gtinPack;
@@ -2277,6 +2343,39 @@
               stEl.style.color = '#b45309';
               stEl.textContent = 'GTIN belum cocok di MASTER PRODUK — pastikan GTIN Pack/CTN sudah terdaftar di master.';
             }
+          }
+          if (!m.code && String(bc || '').trim().length >= 8 && !masterProdLoaded && typeof api === 'function') {
+            masterProdLoaded = true;
+            const stObj = window.__whState || (typeof state !== 'undefined' ? state : {});
+            api({ action:'sheet', token: stObj.token || '', name:'MASTER PRODUK' }).then(res => {
+              if (res && res.ok && res.data && Array.isArray(res.data.headers) && Array.isArray(res.data.rows)) {
+                const h = res.data.headers.map(x => String(x||'').trim().toLowerCase());
+                const cIdx = h.findIndex(x => x.includes('kode') || x === 'code' || x === 'sku');
+                const nIdx = h.findIndex(x => x.includes('nama') || x.includes('name') || x.includes('produk'));
+                const uIdx = h.findIndex(x => x.includes('unit') || x.includes('satuan') || x.includes('uom'));
+                const gpIdx = h.findIndex(x => x.includes('pack') || x.includes('ean'));
+                const gcIdx = h.findIndex(x => x.includes('ctn') || x.includes('karton'));
+                const mapped = res.data.rows.map(r => {
+                  const v = Array.isArray(r.values) ? r.values : r;
+                  return {
+                    code: cIdx >= 0 ? v[cIdx] : v[0],
+                    name: nIdx >= 0 ? v[nIdx] : v[1],
+                    unit: uIdx >= 0 ? v[uIdx] : '',
+                    gtinPack: gpIdx >= 0 ? v[gpIdx] : '',
+                    gtinCtn: gcIdx >= 0 ? v[gcIdx] : ''
+                  };
+                });
+                if (mapped.length) {
+                  meta.products = mapped;
+                  const m2 = matchProd(bc);
+                  if ($id('inGP')) $id('inGP').value = m2.gtinPack;
+                  if ($id('inGC')) $id('inGC').value = m2.gtinCtn;
+                  if ($id('inCode')) $id('inCode').value = m2.code;
+                  if ($id('inName')) $id('inName').value = m2.name || finalName;
+                  syncU(m2.code, m2.unit);
+                }
+              }
+            }).catch(() => {});
           }
         };
         if ($id('inBc1')) {
@@ -2489,10 +2588,7 @@
             btn.classList.add('active');
             statusFilter = stKey;
             if ($id('invQ')) $id('invQ').dispatchEvent(new Event('input'));
-            if (stKey === 'NEW') {
-              renderNewPopupTable();
-              openNewPopup();
-            }
+            // Popup Daftar Barang Status NEW dihapus sesuai permintaan
           };
         });
       }
