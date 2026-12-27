@@ -1766,12 +1766,18 @@
       return sub.includes('pending transaction') || sub.includes('product sales') || sub.includes('produk sales') || sub.includes('recapitulation');
     }
 
+    function isInventorySubmenu() {
+      const m = String(state.activeMenu || '').trim().toLowerCase();
+      const s = String(state.activeSubmenu || '').trim().toUpperCase();
+      return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'STOCK'].includes(s);
+    }
+
     async function dispatchPanel() {
       try {
         if (isTarikanSubmenu()) {
           return await renderTarikanPanel();
         }
-        if (typeof window.isInventorySubmenu === 'function' && window.isInventorySubmenu() && typeof window.renderInventoryPanel === 'function') {
+        if (isInventorySubmenu() && typeof window.renderInventoryPanel === 'function') {
           return await window.renderInventoryPanel();
         }
         if (isRoutingNewSubmenu() && state.activeSubmenu) {
@@ -1872,13 +1878,6 @@
       const m = txt.match(/Lot\s*:?\s*([^#\r\n]+)/i);
       return m ? m[1].trim() : '';
     }
-
-    function isInventorySubmenu() {
-      const m = String(state.activeMenu || '').trim().toLowerCase();
-      const s = String(state.activeSubmenu || '').trim().toUpperCase();
-      return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'STOCK'].includes(s);
-    }
-    window.isInventorySubmenu = isInventorySubmenu;
 
     async function loadInventoryMasterLookups() {
       try {
