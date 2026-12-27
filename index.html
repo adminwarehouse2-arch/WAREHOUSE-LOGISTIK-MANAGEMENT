@@ -394,7 +394,9 @@
           state.currentTable = null;
           if ($('pageTitle')) $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
-          if (typeof window.renderPanel === 'function') { await window.renderPanel(); } else { renderPanel(); }
+          if (typeof window.__whDispatchPanel === 'function') { await window.__whDispatchPanel(); }
+          else if (typeof window.renderPanel === 'function') { await window.renderPanel(); }
+          else { renderPanel(); }
         };
       });
     }
@@ -2487,7 +2489,10 @@
             btn.classList.add('active');
             statusFilter = stKey;
             if ($id('invQ')) $id('invQ').dispatchEvent(new Event('input'));
-            if (stKey === 'NEW') openNewPopup();
+            if (stKey === 'NEW') {
+              renderNewPopupTable();
+              openNewPopup();
+            }
           };
         });
       }
@@ -2496,5 +2501,6 @@
       await loadRows();
     };
   })();
-  </body>
+  </script>
+</body>
 </html>
