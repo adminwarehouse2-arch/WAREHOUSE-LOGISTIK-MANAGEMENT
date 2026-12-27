@@ -1828,7 +1828,19 @@
       'DOMESTIK': ['UTAMA','GAJAH FOOD','B2B','B2C','DI LUAR STOCK'],
       'INTERNATIONAL': ['AKILANT','VISMARK','BRUNEI','COSTALIA','MALAYSIA','SINGAPORE','THAILAND']
     };
-    let meta = { ptList:['OAS','HAB','BCL','IHS','HBS'], products:[], units:[], kategori1:['DOMESTIK','INTERNATIONAL'], kategori2Rows:[], locations:[] };
+    const FALLBACK_LOCATIONS = [
+      '1.A','1.B','1.C','2.A','2.B','2.C','3.A','3.B','3.C','4.A','4.B','4.C','5.A','5.B','5.C',
+      '6.A','6.B','6.C','7.A','7.B','7.C','8.A','8.B','8.C','9.A','9.B','9.C','10.A','10.B','10.C',
+      'A.1','A.2','A.3','A.4','A.5','B.1','B.2'
+    ];
+    let meta = {
+      ptList:['OAS','HAB','BCL','IHS','HBS'],
+      products:[],
+      units:[],
+      kategori1:['DOMESTIK','INTERNATIONAL'],
+      kategori2Rows:[],
+      locations:FALLBACK_LOCATIONS.slice()
+    };
     let cameraStream = null;
     let barcodeDetector = null;
     let scanTimer = null;
@@ -1871,23 +1883,53 @@
       const gs1 = s.match(/\(10\)([A-Za-z0-9\-_]+)/);
       return gs1 ? gs1[1].trim() : '';
     }
-    function getUnits(code, fb) {
-      const set = new Set(meta.units || []);
-      if (fb) set.add(fb);
-      if (String(code||'').trim().toUpperCase().startsWith('RMCI')) {
-        ['Karton of 25Kilogram','Kilogram','Ctn of 20Kilogram'].forEach(u => set.add(u));
-      }
-      if (!set.size) ['Pack','Piece','Kilogram','Carton'].forEach(u => set.add(u));
-      return Array.from(set);
-    }
     function normalizeDigits(str) {
       return String(str || '').replace(/\D+/g, '');
+    }
+    function findProd(code) {
+      const up = String(code || '').trim().toUpperCase();
+      if (!up) return null;
+      return (meta.products || []).find(p => String(p.code || '').trim().toUpperCase() === up) || null;
+    }
+    function getUnitsForProduct(code, fbUnit) {
+      const pr = findProd(code);
+      const set = new Set();
+      if (pr && pr.unit) set.add(String(pr.unit).trim());
+      if (fbUnit) set.add(String(fbUnit).trim());
+      if (!set.size) {
+        (meta.units || []).forEach(u => { if (u) set.add(String(u).trim()); });
+      }
+      if (!set.size) set.add('Pack');
+      return Array.from(set);
+    }
+    function getLocationOptions() {
+      const locs = Array.isArray(meta.locations) && meta.locations.length ? meta.locations : FALLBACK_LOCATIONS;
+      const seen = new Set();
+      const out = [];
+      locs.forEach(item => {
+        if (typeof item === 'object' && item !== null) {
+          const area = String(item.area || '').trim();
+          const loc = String(item.lokasi || item.location || item.name || '').trim();
+          if (!loc) return;
+          const label = area ? `${loc} (${area})` : loc;
+          if (!seen.has(loc.toLowerCase())) {
+            seen.add(loc.toLowerCase());
+            out.push({ value: loc, label });
+          }
+        } else {
+          const loc = String(item || '').trim();
+          if (!loc || seen.has(loc.toLowerCase())) return;
+          seen.add(loc.toLowerCase());
+          out.push({ value: loc, label: loc });
+        }
+      });
+      return out;
     }
     function matchProd(bc) {
       const t = String(bc || '').trim();
       const digits = normalizeDigits(t);
       const up = t.toUpperCase();
-      let gPack = '', gCtn = '', hit = null;
+      let gPack = '', gCtn = '', hit = null, matchedAsCtn = false;
 
       for (const p of (meta.products || [])) {
         const gp = String(p.gtinPack || '').trim();
@@ -1897,37 +1939,57 @@
         if (gp && (t.includes(gp) || (gpD && digits.includes(gpD)))) {
           gPack = gp;
           hit = p;
+          matchedAsCtn = false;
         }
         if (gc && (t.includes(gc) || (gcD && digits.includes(gcD)))) {
           gCtn = gc;
-          if (!hit) hit = p;
+          if (!hit) { hit = p; matchedAsCtn = true; }
+        }
+      }
+
+      const parts = t.split('#').map(x => x.trim());
+      const firstToken = parts[0] || '';
+      const firstDigits = normalizeDigits(firstToken);
+
+      if (!hit && firstDigits) {
+        for (const p of (meta.products || [])) {
+          const gpD = normalizeDigits(p.gtinPack);
+          const gcD = normalizeDigits(p.gtinCtn);
+          if (gpD && gpD === firstDigits) { gPack = p.gtinPack; hit = p; matchedAsCtn = false; break; }
+          if (gcD && gcD === firstDigits) { gCtn = p.gtinCtn; hit = p; matchedAsCtn = true; break; }
         }
       }
 
       if (!hit) {
         hit = (meta.products || []).find(p => p.code && up.includes(String(p.code).trim().toUpperCase())) || null;
       }
-      if (!hit) {
-        // Fallback: parse hash-delimited barcode format like CODE#NAME#...
-        const parts = t.split('#').map(x => x.trim());
-        if (parts.length >= 2 && parts[0]) {
-          const byCode = findProd(parts[0]);
-          if (byCode) hit = byCode;
-          else return { gtinPack: gPack, gtinCtn: gCtn, code: parts[0], name: parts[1] || '', unit: parts[parts.length-1] || '' };
+
+      let parsedName = '';
+      if (hit) {
+        gPack = gPack || String(hit.gtinPack || '').trim();
+        gCtn = gCtn || String(hit.gtinCtn || '').trim();
+        parsedName = String(hit.name || '').trim();
+      } else if (parts.length >= 2) {
+        parsedName = parts[1] || '';
+      }
+
+      if (!matchedAsCtn && firstDigits && (!gPack || firstDigits !== normalizeDigits(gPack))) {
+        if (firstDigits.startsWith('1') && firstDigits.length >= 13) {
+          gCtn = gCtn || firstToken;
+          matchedAsCtn = true;
+        } else if (firstDigits.length >= 8) {
+          gPack = gPack || firstToken;
         }
       }
+
       return {
         gtinPack: gPack,
         gtinCtn: gCtn,
-        code: hit ? String(hit.code || '') : '',
-        name: hit ? String(hit.name || '') : '',
-        unit: hit ? String(hit.unit || '') : ''
+        isCtn: matchedAsCtn,
+        code: hit ? String(hit.code || '').trim() : '',
+        name: parsedName,
+        unit: hit ? String(hit.unit || '').trim() : ''
       };
-    }
-    function findProd(code) {
-      const up = String(code||'').trim().toUpperCase();
-      if (!up) return null;
-      return (meta.products||[]).find(p => String(p.code||'').trim().toUpperCase() === up) || null;
     }
 
     function stopCameraScan() {
@@ -2000,6 +2062,7 @@
       const isMake = mode === 'MAKE';
       const user = (st.user && st.user.id) ? st.user.id : 'USER';
       const k1s = meta.kategori1 && meta.kategori1.length ? meta.kategori1 : ['DOMESTIK','INTERNATIONAL'];
+      const locOpts = getLocationOptions();
       if ($id('invModalTitle')) $id('invModalTitle').textContent = isMake ? 'IN — 2. IN MAKE BARCODE' : 'IN — 1. IN BARCODE';
       if ($id('invModalErr')) $id('invModalErr').textContent = '';
       if ($id('invModalBody')) {
@@ -2008,16 +2071,16 @@
             <div><label>Tanggal</label><input id="inTgl" value="${esc(nowStr())}" readonly style="background:#f1f5f9" /></div>
             <div><label>PT</label><select id="inPt">${(meta.ptList||[]).map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
             <div><label>Barcode 1</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
-            <div><label>Kode Barang (Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>`<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('')}</datalist></div>
-            <div><label>Nama Barang</label><input id="inNameM" readonly style="background:#f1f5f9" /></div>
+            <div><label>Kode Barang (Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode (mis. GRBA0033)..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>`<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('')}</datalist></div>
+            <div><label>Nama Barang (Master)</label><input id="inNameM" readonly style="background:#f1f5f9" /></div>
             <div><label>Qty</label><input id="inQtyM" type="number" step="any" /></div>
-            <div><label>Unit</label><select id="inUnitM"></select></div>
+            <div><label>Unit (Master)</label><select id="inUnitM"></select></div>
             <div><label>Expired Date (DD MMM YYYY)</label><input id="inExpM" placeholder="28 Feb 2028" /></div>
             <div><label>LOT</label><input id="inLotM" /></div>
             <div><label>ALERGEN</label><input id="inAlgM" /></div>
             <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
             <div><label>Kategori 2</label><select id="inK2"></select></div>
-            <div><label>Lokasi</label><select id="inLoc">${(meta.locations||[]).map(l=>`<option>${esc(l)}</option>`).join('')}</select></div>
+            <div><label>Lokasi (Master Lokasi)</label><select id="inLoc">${locOpts.map(l=>`<option value="${esc(l.value)}">${esc(l.label)}</option>`).join('')}</select></div>
             <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
             <div><label>Keterangan</label><input id="inKet" /></div>
           </div>
@@ -2036,14 +2099,14 @@
             <div><label>Barcode 2</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
             <div><label>GTIN Pack</label><input id="inGP" readonly style="background:#f1f5f9" /></div>
             <div><label>GTIN Karton</label><input id="inGC" readonly style="background:#f1f5f9" /></div>
-            <div><label>Kode Barang</label><input id="inCode" /></div>
-            <div><label>Nama Barang</label><input id="inName" /></div>
+            <div><label>Kode Barang (Dari Barcode)</label><input id="inCode" readonly style="background:#f1f5f9" /></div>
+            <div><label>Nama Barang (Dari Barcode / Master)</label><input id="inName" readonly style="background:#f1f5f9" /></div>
             <div><label>Qty</label><input id="inQty" type="number" step="any" /></div>
-            <div><label>Unit</label><select id="inUnit"></select></div>
+            <div><label>Unit (Master)</label><select id="inUnit"></select></div>
             <div><label>Expired Date (DD MMM YYYY)</label><input id="inExp" placeholder="28 Feb 2028" /></div>
             <div><label>Kategori 1</label><select id="inK1">${k1s.map(k=>`<option>${esc(k)}</option>`).join('')}</select></div>
             <div><label>Kategori 2</label><select id="inK2"></select></div>
-            <div><label>Lokasi</label><select id="inLoc">${(meta.locations||[]).map(l=>`<option>${esc(l)}</option>`).join('')}</select></div>
+            <div><label>Lokasi (Master Lokasi)</label><select id="inLoc">${locOpts.map(l=>`<option value="${esc(l.value)}">${esc(l.label)}</option>`).join('')}</select></div>
             <div><label>User</label><input id="inUser" value="${esc(user)}" readonly style="background:#f1f5f9" /></div>
             <div><label>Keterangan</label><input id="inKet" /></div>
           </div>
@@ -2069,16 +2132,18 @@
         const upd = () => {
           const code = ($id('inCodeM') ? $id('inCodeM').value : '').trim();
           const pr = findProd(code);
-          const name = pr ? pr.name : '';
+          const name = pr ? String(pr.name || '').trim() : '';
           if ($id('inNameM')) $id('inNameM').value = name;
-          const us = getUnits(code, pr?pr.unit:'');
+          const us = getUnitsForProduct(code, pr ? pr.unit : '');
           const prev = $id('inUnitM') ? $id('inUnitM').value : '';
           if ($id('inUnitM')) {
             $id('inUnitM').innerHTML = us.map(u=>`<option>${esc(u)}</option>`).join('');
             if (prev && us.includes(prev)) $id('inUnitM').value = prev;
+            else if (pr && pr.unit && us.includes(pr.unit)) $id('inUnitM').value = pr.unit;
           }
+          const unitVal = $id('inUnitM') ? $id('inUnitM').value : '';
           if ($id('inBc2')) {
-            $id('inBc2').value = `${code}#${name}#AD : ${fmtDate(new Date())}##ED : ${fmtDate($id('inExpM')?$id('inExpM').value:'')}#LOT : ${($id('inLotM')?$id('inLotM').value:'').trim()}#ALERGEN : ${($id('inAlgM')?$id('inAlgM').value:'').trim()}#${($id('inQtyM')?$id('inQtyM').value:'').trim()}#${($id('inUnitM')?$id('inUnitM').value:'').trim()}`;
+            $id('inBc2').value = `${code}#${name}#AD : ${fmtDate(new Date())}##ED : ${fmtDate($id('inExpM')?$id('inExpM').value:'')}#LOT : ${($id('inLotM')?$id('inLotM').value:'').trim()}#ALERGEN : ${($id('inAlgM')?$id('inAlgM').value:'').trim()}#${($id('inQtyM')?$id('inQtyM').value:'').trim()}#${unitVal}`;
           }
         };
         ['inCodeM','inQtyM','inUnitM','inExpM','inLotM','inAlgM'].forEach(id => {
@@ -2088,7 +2153,7 @@
         upd();
       } else {
         const syncU = (code, fb) => {
-          const us = getUnits(code, fb);
+          const us = getUnitsForProduct(code, fb);
           if ($id('inUnit')) {
             $id('inUnit').innerHTML = us.map(u=>`<option>${esc(u)}</option>`).join('');
             if (fb && us.includes(fb)) $id('inUnit').value = fb;
@@ -2099,19 +2164,19 @@
           const m = matchProd(bc);
           if ($id('inGP')) $id('inGP').value = m.gtinPack;
           if ($id('inGC')) $id('inGC').value = m.gtinCtn;
-          if (m.code && $id('inCode')) $id('inCode').value = m.code;
-          if (m.name && $id('inName')) $id('inName').value = m.name;
+          if ($id('inCode')) $id('inCode').value = m.code;
+          if ($id('inName')) $id('inName').value = m.name;
           const exp = parseExp(bc); if (exp && $id('inExp')) $id('inExp').value = exp;
           const lot = parseLot(bc); if (lot && $id('inKet') && !$id('inKet').value) $id('inKet').value = 'LOT : ' + lot;
-          syncU($id('inCode') ? $id('inCode').value : '', m.unit);
+          syncU(m.code, m.unit);
           const stEl = $id('invScanStatus');
           if (stEl) {
             if (m.code || m.name) {
               stEl.style.color = '#0f766e';
-              stEl.textContent = `Terdeteksi: ${m.code || '-'} — ${m.name || '-'}`;
+              stEl.textContent = `Terdeteksi: ${m.code || '-'} — ${m.name || '-'} (${m.isCtn ? 'GTIN CTN' : 'Barcode'})`;
             } else {
               stEl.style.color = '#b45309';
-              stEl.textContent = 'Barcode belum cocok di MASTER PRODUK — silakan cek Kode/Nama Barang.';
+              stEl.textContent = 'Barcode belum cocok di MASTER PRODUK — pastikan GTIN/Kode sudah terdaftar di master.';
             }
           }
         };
@@ -2121,13 +2186,6 @@
             if (ev.key === 'Enter') { ev.preventDefault(); applyBarcode($id('inBc1').value || ''); }
           });
           setTimeout(() => { try { $id('inBc1').focus(); } catch (_) {} }, 50);
-        }
-        if ($id('inCode')) {
-          $id('inCode').addEventListener('input', () => {
-            const pr = findProd($id('inCode').value);
-            if (pr && $id('inName') && !$id('inName').value) $id('inName').value = pr.name || '';
-            syncU($id('inCode').value, pr ? pr.unit : '');
-          });
         }
         if ($id('invCamBtn')) {
           $id('invCamBtn').onclick = () => startCameraScan((raw) => {
@@ -2144,8 +2202,9 @@
           const v = (id) => ($id(id) ? $id(id).value : '');
           if (isMake) {
             const code = v('inCodeM').trim();
-            if (!findProd(code)) { if ($id('invModalErr')) $id('invModalErr').textContent = 'Kode Barang tidak ada di MASTER PRODUK.'; return; }
-            row = [v('inTgl'),v('inPt'),'',v('inBc2'),'','',code,v('inNameM'),v('inQtyM'),v('inUnitM'),fmtDate(v('inExpM')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
+            const pr = findProd(code);
+            if (!pr) { if ($id('invModalErr')) $id('invModalErr').textContent = 'Kode Barang tidak ada di MASTER PRODUK.'; return; }
+            row = [v('inTgl'),v('inPt'),'',v('inBc2'),'','',code,pr.name || v('inNameM'),v('inQtyM'),v('inUnitM'),fmtDate(v('inExpM')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
           } else {
             row = [v('inTgl'),v('inPt'),v('inBc1'),'',v('inGP'),v('inGC'),v('inCode'),v('inName'),v('inQty'),v('inUnit'),fmtDate(v('inExp')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
           }
@@ -2172,7 +2231,7 @@
           <div><h3 style="margin:0">Inventory — ${esc(subKey)}</h3><div style="font-size:12px;color:#64748b;margin-top:2px;">${isStock?'Read-Only (STOCK)':'Edit baris · Filter per kolom'}</div></div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span class="badge" id="invBadge">Memuat...</span>${isIn?'<button type="button" id="invB1" class="pill-btn" style="background:var(--green);margin-left:0">+ IN BARCODE</button><button type="button" id="invB2" class="pill-btn" style="background:#0b8793;margin-left:0">+ IN MAKE BARCODE</button>':''}</div>
         </div>
-        ${isIn?'<div class="inv-tab-bar"><button type="button" class="inv-tab-btn active" id="invT1">1. IN BARCODE</button><button type="button" class="inv-tab-btn" id="invT2">2. IN MAKE BARCODE</button></div>':''}
+        ${isIn?'<div id="invDash" class="rn-dash-grid" style="grid-template-columns:repeat(3,minmax(140px,1fr));margin:8px 0 12px;"><button type="button" class="rn-stat-card active" data-st="ALL"><div class="rn-stat-label">PRODUK ALL</div><div class="rn-stat-val" id="invCntAll">0</div></button><button type="button" class="rn-stat-card" data-st="NEW"><div class="rn-stat-label">NEW</div><div class="rn-stat-val" id="invCntNew">0</div></button><button type="button" class="rn-stat-card" data-st="FINISH"><div class="rn-stat-label">FINISH</div><div class="rn-stat-val" id="invCntFinish">0</div></button></div>':''}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <input id="invQ" class="search-input" placeholder="Cari cepat semua kolom..." />
           <div class="pager-group"><button type="button" class="pager-btn" id="invL">&#8592; Geser Kiri</button><button type="button" class="pager-btn" id="invR">Geser Kanan &#8594;</button></div>
@@ -2194,11 +2253,27 @@
             units: m.units || meta.units,
             kategori1: m.kategori1 && m.kategori1.length ? m.kategori1 : meta.kategori1,
             kategori2Rows: m.kategori2Rows || meta.kategori2Rows,
-            locations: m.locations || meta.locations
+            locations: (m.locations && m.locations.length) ? m.locations : meta.locations
           };
         }
+        let statusColIdx = 14, statusFilter = 'ALL';
         const { sheetName, headers=[], rows=[] } = m;
         if ($id('invBadge')) $id('invBadge').textContent = `${sheetName || subKey} · ${rows.length} Baris`;
+        statusColIdx = Math.max(0, headers.findIndex(h => String(h||'').trim().toUpperCase() === 'STATUS'));
+        const updateDash = () => {
+          if (!isIn) return;
+          let cntNew = 0, cntFinish = 0;
+          rows.forEach(x => {
+            const v = x.values || [];
+            const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
+            if (stVal === 'NEW') cntNew++;
+            else if (stVal === 'FINISH' || stVal === 'DONE' || stVal === 'SELESAI') cntFinish++;
+          });
+          if ($id('invCntAll')) $id('invCntAll').textContent = String(rows.length);
+          if ($id('invCntNew')) $id('invCntNew').textContent = String(cntNew);
+          if ($id('invCntFinish')) $id('invCntFinish').textContent = String(cntFinish);
+        };
+        updateDash();
         const colF = {};
         if ($id('invH')) $id('invH').innerHTML = (isStock?'':'<th>Aksi</th>') + headers.map(h=>`<th>${esc(h)}</th>`).join('');
         if ($id('invF')) $id('invF').innerHTML = (isStock?'':'<th>Filter</th>') + headers.map((h,i)=>`<th><input class="rn-col-filter invCF" data-c="${i}" placeholder="Filter ${esc(h)}..." /></th>`).join('');
@@ -2206,6 +2281,11 @@
           const q = ($id('invQ')?$id('invQ').value:'').toLowerCase().trim();
           const list = rows.filter(x=>{
             const v=x.values||[];
+            if (isIn && statusFilter !== 'ALL') {
+              const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
+              if (statusFilter === 'NEW' && stVal !== 'NEW') return false;
+              if (statusFilter === 'FINISH' && !(stVal === 'FINISH' || stVal === 'DONE' || stVal === 'SELESAI')) return false;
+            }
             if (q && !v.some(c=>String(c??'').toLowerCase().includes(q))) return false;
             for (let i=0;i<headers.length;i++){ const f=String(colF[i]||'').trim().toLowerCase(); if(f && !String(v[i]??'').toLowerCase().includes(f)) return false; }
             return true;
@@ -2236,10 +2316,16 @@
         document.querySelectorAll('.invCF').forEach(inp=>{ inp.oninput=()=>{ colF[Number(inp.dataset.c)]=inp.value; draw(); }; });
       };
       if (isIn) {
-        if ($id('invT1')) $id('invT1').onclick=()=>{ $id('invT1').classList.add('active'); $id('invT2').classList.remove('active'); openInForm('BARCODE',loadRows); };
-        if ($id('invT2')) $id('invT2').onclick=()=>{ $id('invT2').classList.add('active'); $id('invT1').classList.remove('active'); openInForm('MAKE',loadRows); };
         if ($id('invB1')) $id('invB1').onclick=()=>openInForm('BARCODE',loadRows);
         if ($id('invB2')) $id('invB2').onclick=()=>openInForm('MAKE',loadRows);
+        document.querySelectorAll('#invDash .rn-stat-card').forEach(btn => {
+          btn.onclick = () => {
+            document.querySelectorAll('#invDash .rn-stat-card').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            statusFilter = btn.dataset.st || 'ALL';
+            if ($id('invQ')) $id('invQ').dispatchEvent(new Event('input'));
+          };
+        });
       }
       if ($id('invL')) $id('invL').onclick=()=>{ const b=$id('invSc'); if(b){ b.scrollLeft=Math.max(0,b.scrollLeft-360); } };
       if ($id('invR')) $id('invR').onclick=()=>{ const b=$id('invSc'); if(b){ b.scrollLeft=b.scrollLeft+360; } };
