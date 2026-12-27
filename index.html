@@ -684,8 +684,8 @@
       await loadMasters(false);
       if (state.activeMenu === 'Master' && state.currentSheet) {
         await openMasterSheet(state.currentSheet, false);
-      } else if (typeof window.renderPanel === 'function') {
-        await window.renderPanel();
+      } else if (isInventorySubmenu()) {
+        await renderInventoryPanel();
       }
     };
 
@@ -1766,75 +1766,12 @@
       return sub.includes('pending transaction') || sub.includes('product sales') || sub.includes('produk sales') || sub.includes('recapitulation');
     }
 
-    function isInventorySubmenu() {
-      const m = String(state.activeMenu || '').trim().toLowerCase();
-      const s = String(state.activeSubmenu || '').trim().toUpperCase();
-      return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'STOCK'].includes(s);
-    }
 
-    async function dispatchPanel() {
-      try {
-        if (isTarikanSubmenu()) {
-          return await renderTarikanPanel();
-        }
-        if (isInventorySubmenu() && typeof window.renderInventoryPanel === 'function') {
-          return await window.renderInventoryPanel();
-        }
-        if (isRoutingNewSubmenu() && state.activeSubmenu) {
-          return await renderRoutingNewPanel();
-        }
-      } catch (err) {
-        $('panel').innerHTML = `
-          <h3>${escapeHtml(state.activeMenu + (state.activeSubmenu ? ' — ' + state.activeSubmenu : ''))}</h3>
-          <p style="color:#b91c1c;font-weight:600">Error render: ${escapeHtml(err && err.message ? err.message : String(err))}</p>
-        `;
-        return;
-      }
-      if (state.activeMenu !== 'Master') {
-        const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
-        $('panel').innerHTML = `
-          <h3>${escapeHtml(state.activeMenu + subText)}</h3>
-          <p>Modul ${escapeHtml(state.activeMenu + subText)} aktif dan mengikuti struktur <b>MASTER MENU</b>.</p>
-        `;
-        return;
-      }
-      if (state.currentSheet) {
-        openMasterSheet(state.currentSheet, true);
-        return;
-      }
-      const cards = state.masters.length
-        ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
-        : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
-      $('panel').innerHTML = `
-        <div class="meta-row">
-          <h3 style="margin:0">Master Data</h3>
-          <span class="badge">${state.masters.length} Sheet Master</span>
-        </div>
-        <div class="grid-masters">${cards}</div>
-      `;
-      document.querySelectorAll('.master-btn').forEach(b => {
-        b.onclick = () => openMasterSheet(b.dataset.sheet, false);
-      });
-    }
-
-    window.__whDispatchPanel = dispatchPanel;
-    window.renderPanel = dispatchPanel;
-    try { renderPanel = dispatchPanel; } catch (_) {}
-
-    if (state && state.token && isRoutingNewSubmenu() && state.activeSubmenu) {
-      dispatchPanel();
-    }
-  })();
-  </script>
-
-  <script>
-  (function() {
-    const MONTHS_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const KAT2_MAP = {
+    const INV_MONTHS_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const INV_KAT2_MAP = {
       'DOMESTIK': ['UTAMA', 'GAJAH FOOD', 'B2B', 'B2C', 'DI LUAR STOCK'],
       'INTERNATIONAL': ['AKILANT', 'VISMARK', 'BRUNEI', 'COSTALIA', 'MALAYSIA', 'SINGAPORE', 'THAILAND']
     };
-
     let invMetaCache = {
       ptList: ['OAS','HAB','BCL','IHS','HBS'],
       products: [],
@@ -1844,13 +1781,19 @@
       locations: []
     };
 
-    function formatNowMmDdYyyyHms() {
-      const d = new Date();
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${pad(d.getMonth()+1)}/${pad(d.getDate())}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    function isInventorySubmenu() {
+      const m = String(state.activeMenu || '').trim().toLowerCase();
+      const s = String(state.activeSubmenu || '').trim().toUpperCase();
+      return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'STOCK', 'INVENTORY READY'].includes(s);
     }
 
-    function formatDdMmmYyyy(raw) {
+    function invFormatNow() {
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getMonth()+1)}/${p(d.getDate())}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    }
+
+    function invFormatDdMmmYyyy(raw) {
       if (!raw) return '';
       const s = String(raw).trim();
       const m1 = s.match(/(\d{1,2})[\s\/-]([A-Za-z]{3,})[\s\/-](\d{4})/);
@@ -1862,18 +1805,18 @@
       }
       const d = new Date(s);
       if (!isNaN(d.getTime())) {
-        return `${String(d.getDate()).padStart(2,'0')} ${MONTHS_EN[d.getMonth()]} ${d.getFullYear()}`;
+        return `${String(d.getDate()).padStart(2,'0')} ${INV_MONTHS_EN[d.getMonth()]} ${d.getFullYear()}`;
       }
       return s;
     }
 
-    function extractExpiredFromBarcode(bc) {
+    function invExtractExp(bc) {
       const txt = String(bc || '');
       const m = txt.match(/(?:Best\s*Before|ED|BB)\s*:?\s*([0-9]{1,2}[\s\/-][A-Za-z]{3,}[\s\/-][0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2})/i);
-      return m ? formatDdMmmYyyy(m[1]) : '';
+      return m ? invFormatDdMmmYyyy(m[1]) : '';
     }
 
-    function extractLotFromBarcode(bc) {
+    function invExtractLot(bc) {
       const txt = String(bc || '');
       const m = txt.match(/Lot\s*:?\s*([^#\r\n]+)/i);
       return m ? m[1].trim() : '';
@@ -1887,7 +1830,6 @@
           return;
         }
       } catch (_) {}
-
       try {
         const [ptRes, prodRes, locRes, k1Res, k2Res] = await Promise.all([
           api({ action: 'sheet', token: state.token, name: 'MASTER PT' }).catch(() => null),
@@ -1917,9 +1859,7 @@
             const gtinCtn = String(v[iCtn >= 0 ? iCtn : 1] || '').trim();
             const unit = String(v[iUnit >= 0 ? iUnit : 4] || '').trim();
             if (unit) unitSet.add(unit);
-            if (code || name || gtinPack || gtinCtn) {
-              prods.push({ gtinPack, gtinCtn, code, name, unit });
-            }
+            if (code || name || gtinPack || gtinCtn) prods.push({ gtinPack, gtinCtn, code, name, unit });
           });
           if (prods.length) invMetaCache.products = prods;
           if (unitSet.size) invMetaCache.units = Array.from(unitSet);
@@ -1927,9 +1867,7 @@
         if (locRes && locRes.ok && locRes.data) {
           const h = (locRes.data.headers || []).map(x => String(x||'').trim().toLowerCase());
           const iLoc = h.findIndex(x => x === 'lokasi');
-          const locs = (locRes.data.rows || [])
-            .map(r => String((r.values||[])[iLoc >= 0 ? iLoc : 0] || '').trim())
-            .filter(Boolean);
+          const locs = (locRes.data.rows || []).map(r => String((r.values||[])[iLoc >= 0 ? iLoc : 0] || '').trim()).filter(Boolean);
           if (locs.length) invMetaCache.locations = Array.from(new Set(locs));
         }
         if (k1Res && k1Res.ok && k1Res.data) {
@@ -1946,16 +1884,14 @@
       } catch (_) {}
     }
 
-    function getKat2Options(k1Val) {
+    function invGetKat2(k1Val) {
       const key = String(k1Val || '').trim().toUpperCase();
-      if (KAT2_MAP[key]) return KAT2_MAP[key].slice();
-      const fromMaster = (invMetaCache.kategori2Rows || [])
-        .filter(x => !key || x.k1 === key)
-        .map(x => x.k2);
+      if (INV_KAT2_MAP[key]) return INV_KAT2_MAP[key].slice();
+      const fromMaster = (invMetaCache.kategori2Rows || []).filter(x => !key || x.k1 === key).map(x => x.k2);
       return Array.from(new Set(fromMaster));
     }
 
-    function getUnitOptionsForCode(codeVal, fallbackUnit) {
+    function invGetUnits(codeVal, fallbackUnit) {
       const codeUp = String(codeVal || '').trim().toUpperCase();
       const set = new Set();
       (invMetaCache.units || []).forEach(u => { if (u) set.add(u); });
@@ -1967,61 +1903,40 @@
       return Array.from(set);
     }
 
-    function matchProductFromBarcode(bc1) {
+    function invMatchBarcode(bc1) {
       const text = String(bc1 || '').trim();
       const prods = invMetaCache.products || [];
-      let gtinPack = '';
-      let gtinCtn = '';
-      let matchedProd = null;
-
+      let gtinPack = '', gtinCtn = '', matchedProd = null;
       for (const p of prods) {
-        if (p.gtinPack && text.includes(p.gtinPack)) {
-          gtinPack = p.gtinPack;
-          matchedProd = p;
-        }
-        if (p.gtinCtn && text.includes(p.gtinCtn)) {
-          gtinCtn = p.gtinCtn;
-          if (!matchedProd) matchedProd = p;
-        }
+        if (p.gtinPack && text.includes(p.gtinPack)) { gtinPack = p.gtinPack; matchedProd = p; }
+        if (p.gtinCtn && text.includes(p.gtinCtn)) { gtinCtn = p.gtinCtn; if (!matchedProd) matchedProd = p; }
       }
       if (!matchedProd) {
         const up = text.toUpperCase();
         matchedProd = prods.find(p => p.code && up.includes(p.code.toUpperCase())) || null;
       }
       return {
-        gtinPack,
-        gtinCtn,
+        gtinPack, gtinCtn,
         code: matchedProd ? matchedProd.code : '',
         name: matchedProd ? matchedProd.name : '',
         unit: matchedProd ? matchedProd.unit : ''
       };
     }
 
-    function findProductByCode(code) {
+    function invFindProdByCode(code) {
       const up = String(code || '').trim().toUpperCase();
       if (!up) return null;
       return (invMetaCache.products || []).find(p => String(p.code || '').trim().toUpperCase() === up) || null;
     }
 
-    function openInvModal(title, htmlBody, onSave) {
-      $('invModalTitle').textContent = title;
-      $('invModalErr').textContent = '';
-      $('invModalBody').innerHTML = htmlBody;
-      $('invSaveModalBtn').onclick = onSave;
-      $('invModal').classList.add('open');
-    }
-
-    function closeInvModal() {
-      $('invModal').classList.remove('open');
-    }
-
+    function closeInvModal() { if ($('invModal')) $('invModal').classList.remove('open'); }
     if ($('invCloseModalBtn')) $('invCloseModalBtn').onclick = closeInvModal;
     if ($('invCancelModalBtn')) $('invCancelModalBtn').onclick = closeInvModal;
 
     function openInFormModal(modeType, onSuccess) {
       const isMake = modeType === 'MAKE_BARCODE';
       const userName = (state.user && state.user.id) ? state.user.id : 'USER';
-      const nowStr = formatNowMmDdYyyyHms();
+      const nowStr = invFormatNow();
       const k1List = invMetaCache.kategori1 && invMetaCache.kategori1.length ? invMetaCache.kategori1 : ['DOMESTIK', 'INTERNATIONAL'];
       const locList = invMetaCache.locations || [];
       const ptList = invMetaCache.ptList || [];
@@ -2069,18 +1984,20 @@
         </div>
       `;
 
-      openInvModal(isMake ? 'IN — 2. IN MAKE BARCODE' : 'IN — 1. IN BARCODE', bodyHtml, async () => {
+      $('invModalTitle').textContent = isMake ? 'IN — 2. IN MAKE BARCODE' : 'IN — 1. IN BARCODE';
+      $('invModalErr').textContent = '';
+      $('invModalBody').innerHTML = bodyHtml;
+      $('invModal').classList.add('open');
+
+      $('invSaveModalBtn').onclick = async () => {
         if (isMake) {
           const code = ($('inCodeMake').value || '').trim();
-          const prod = findProductByCode(code);
-          if (!prod) {
-            $('invModalErr').textContent = 'Kode Barang tidak ada di MASTER PRODUK. Input ditolak.';
-            return;
-          }
+          const prod = invFindProdByCode(code);
+          if (!prod) { $('invModalErr').textContent = 'Kode Barang tidak ada di MASTER PRODUK.'; return; }
           const rowValues = [
             $('inTgl').value, $('inPt').value, '', $('inBarcode2').value, '', '',
             code, $('inNameMake').value, $('inQtyMake').value, $('inUnitMake').value,
-            formatDdMmmYyyy($('inExpMake').value), $('inKat1').value, $('inKat2').value,
+            invFormatDdMmmYyyy($('inExpMake').value), $('inKat1').value, $('inKat2').value,
             $('inLoc').value, 'NEW', $('inUser').value, $('inKet').value
           ];
           $('invSaveModalBtn').disabled = true;
@@ -2089,16 +2006,13 @@
             if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
             closeInvModal();
             await onSuccess();
-          } catch (e) {
-            $('invModalErr').textContent = e.message;
-          } finally {
-            $('invSaveModalBtn').disabled = false;
-          }
+          } catch (e) { $('invModalErr').textContent = e.message; }
+          finally { $('invSaveModalBtn').disabled = false; }
         } else {
           const rowValues = [
             $('inTgl').value, $('inPt').value, $('inBarcode1').value, '',
             $('inGtinPack').value, $('inGtinCtn').value, $('inCode').value, $('inName').value,
-            $('inQty').value, $('inUnit').value, formatDdMmmYyyy($('inExp').value),
+            $('inQty').value, $('inUnit').value, invFormatDdMmmYyyy($('inExp').value),
             $('inKat1').value, $('inKat2').value, $('inLoc').value, 'NEW',
             $('inUser').value, $('inKet').value
           ];
@@ -2108,17 +2022,13 @@
             if (!res || !res.ok) throw new Error((res && res.message) || 'Gagal menyimpan.');
             closeInvModal();
             await onSuccess();
-          } catch (e) {
-            $('invModalErr').textContent = e.message;
-          } finally {
-            $('invSaveModalBtn').disabled = false;
-          }
+          } catch (e) { $('invModalErr').textContent = e.message; }
+          finally { $('invSaveModalBtn').disabled = false; }
         }
-      });
+      };
 
       const syncKat2 = () => {
-        const k1 = $('inKat1').value;
-        const opts = getKat2Options(k1);
+        const opts = invGetKat2($('inKat1').value);
         $('inKat2').innerHTML = opts.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
       };
       $('inKat1').onchange = syncKat2;
@@ -2127,18 +2037,17 @@
       if (isMake) {
         const updateMakeBarcode = () => {
           const code = ($('inCodeMake').value || '').trim();
-          const prod = findProductByCode(code);
+          const prod = invFindProdByCode(code);
           const name = prod ? prod.name : '';
           $('inNameMake').value = name;
           const unitSel = $('inUnitMake');
-          const units = getUnitOptionsForCode(code, prod ? prod.unit : '');
+          const units = invGetUnits(code, prod ? prod.unit : '');
           const prevU = unitSel.value;
           unitSel.innerHTML = units.map(u => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('');
           if (prevU && units.includes(prevU)) unitSel.value = prevU;
           else if (prod && prod.unit && units.includes(prod.unit)) unitSel.value = prod.unit;
-
-          const todayAd = formatDdMmmYyyy(new Date());
-          const edVal = formatDdMmmYyyy($('inExpMake').value);
+          const todayAd = invFormatDdMmmYyyy(new Date());
+          const edVal = invFormatDdMmmYyyy($('inExpMake').value);
           const lotVal = ($('inLotMake').value || '').trim();
           const alergenVal = ($('inAlergenMake').value || '').trim();
           const qtyVal = ($('inQtyMake').value || '').trim();
@@ -2152,26 +2061,26 @@
         updateMakeBarcode();
       } else {
         const syncUnits = (code, fallback) => {
-          const opts = getUnitOptionsForCode(code, fallback);
+          const opts = invGetUnits(code, fallback);
           $('inUnit').innerHTML = opts.map(u => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('');
           if (fallback && opts.includes(fallback)) $('inUnit').value = fallback;
         };
         syncUnits('', '');
         $('inBarcode1').addEventListener('input', () => {
           const bc = $('inBarcode1').value || '';
-          const m = matchProductFromBarcode(bc);
+          const m = invMatchBarcode(bc);
           $('inGtinPack').value = m.gtinPack;
           $('inGtinCtn').value = m.gtinCtn;
           if (m.code) $('inCode').value = m.code;
           if (m.name) $('inName').value = m.name;
-          const exp = extractExpiredFromBarcode(bc);
+          const exp = invExtractExp(bc);
           if (exp) $('inExp').value = exp;
-          const lot = extractLotFromBarcode(bc);
+          const lot = invExtractLot(bc);
           if (lot && !$('inKet').value) $('inKet').value = `LOT : ${lot}`;
           syncUnits($('inCode').value, m.unit);
         });
         $('inCode').addEventListener('change', () => {
-          const prod = findProductByCode($('inCode').value);
+          const prod = invFindProdByCode($('inCode').value);
           if (prod) {
             if (prod.name) $('inName').value = prod.name;
             syncUnits(prod.code, prod.unit);
@@ -2180,9 +2089,9 @@
       }
     }
 
-    window.renderInventoryPanel = async function renderInventoryPanel() {
+    async function renderInventoryPanel() {
       const subKey = String(state.activeSubmenu || 'STOCK').trim().toUpperCase();
-      const isStock = subKey === 'STOCK';
+      const isStock = subKey === 'STOCK' || subKey === 'INVENTORY READY';
       const isIn = subKey === 'IN';
 
       $('panel').innerHTML = `
@@ -2289,11 +2198,8 @@
                   $('editModal').classList.remove('open');
                   $('editForm').onsubmit = getDefaultModalSubmitHandler();
                   await reloadInv();
-                } catch (err) {
-                  $('modalErr').textContent = err.message;
-                } finally {
-                  $('saveModal').disabled = false;
-                }
+                } catch (err) { $('modalErr').textContent = err.message; }
+                finally { $('saveModal').disabled = false; }
               });
             };
           });
@@ -2325,9 +2231,61 @@
       if ($('invPanRight')) $('invPanRight').onclick = () => { const b = $('invScroll'); if (b) b.scrollLeft = b.scrollLeft + 360); };
 
       await reloadInv();
-    };
+    }
+
+    async function dispatchPanel() {
+      try {
+        if (isTarikanSubmenu()) {
+          return await renderTarikanPanel();
+        }
+        if (isInventorySubmenu()) {
+          return await renderInventoryPanel();
+        }
+        if (isRoutingNewSubmenu() && state.activeSubmenu) {
+          return await renderRoutingNewPanel();
+        }
+      } catch (err) {
+        $('panel').innerHTML = `
+          <h3>${escapeHtml(state.activeMenu + (state.activeSubmenu ? ' — ' + state.activeSubmenu : ''))}</h3>
+          <p style="color:#b91c1c;font-weight:600">Error render: ${escapeHtml(err && err.message ? err.message : String(err))}</p>
+        `;
+        return;
+      }
+      if (state.activeMenu !== 'Master') {
+        const subText = state.activeSubmenu ? ` — ${state.activeSubmenu}` : '';
+        $('panel').innerHTML = `
+          <h3>${escapeHtml(state.activeMenu + subText)}</h3>
+          <p>Modul ${escapeHtml(state.activeMenu + subText)} aktif dan mengikuti struktur <b>MASTER MENU</b>.</p>
+        `;
+        return;
+      }
+      if (state.currentSheet) {
+        openMasterSheet(state.currentSheet, true);
+        return;
+      }
+      const cards = state.masters.length
+        ? state.masters.map(s => `<button class="master-btn" data-sheet="${escapeHtml(s.name)}">${escapeHtml(s.label)}</button>`).join('')
+        : '<p>Belum ada sheet dengan awalan <b>MASTER </b>.</p>';
+      $('panel').innerHTML = `
+        <div class="meta-row">
+          <h3 style="margin:0">Master Data</h3>
+          <span class="badge">${state.masters.length} Sheet Master</span>
+        </div>
+        <div class="grid-masters">${cards}</div>
+      `;
+      document.querySelectorAll('.master-btn').forEach(b => {
+        b.onclick = () => openMasterSheet(b.dataset.sheet, false);
+      });
+    }
+
+    window.__whDispatchPanel = dispatchPanel;
+    window.renderPanel = dispatchPanel;
+    try { renderPanel = dispatchPanel; } catch (_) {}
+
+    if (state && state.token && isRoutingNewSubmenu() && state.activeSubmenu) {
+      dispatchPanel();
+    }
   })();
   </script>
-
 </body>
 </html>
