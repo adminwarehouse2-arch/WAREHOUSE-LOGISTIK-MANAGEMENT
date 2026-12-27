@@ -289,7 +289,6 @@
         .replace(/"/g, '&quot;');
     }
 
-    // Helper aman untuk set innerHTML agar tidak pernah melempar "Cannot set properties of null"
     function setHtml(id, html) {
       const el = $(id);
       if (el) el.innerHTML = html;
@@ -675,6 +674,7 @@
         }
         state.token = res.token;
         state.user = res.user;
+        window.__whState = state;
         sessionStorage.setItem('wh_auth', JSON.stringify({ token: res.token, user: res.user }));
         startApp();
       } catch (err) {
@@ -714,6 +714,7 @@
         if (parsed && parsed.token && parsed.user) {
           state.token = parsed.token;
           state.user = parsed.user;
+          window.__whState = state;
           startApp();
         }
       } catch (_) {}
@@ -1880,7 +1881,7 @@
     if ($id('invCancelModalBtn')) $id('invCancelModalBtn').onclick = closeModal;
 
     function openInForm(mode, onDone) {
-      const st = window.__whState || {};
+      const st = window.__whState || (typeof state !== 'undefined' ? state : {});
       const isMake = mode === 'MAKE';
       const user = (st.user && st.user.id) ? st.user.id : 'USER';
       const k1s = meta.kategori1 && meta.kategori1.length ? meta.kategori1 : ['DOMESTIK','INTERNATIONAL'];
@@ -2002,7 +2003,7 @@
     }
 
     window.__renderInventoryPanel = async function() {
-      const st = window.__whState || {};
+      const st = window.__whState || (typeof state !== 'undefined' ? state : {});
       const subKey = String(st.activeSubmenu || 'STOCK').trim().toUpperCase();
       const isStock = subKey === 'STOCK' || subKey === 'INVENTORY READY';
       const isIn = subKey === 'IN';
