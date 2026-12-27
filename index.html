@@ -400,13 +400,13 @@
         btn.onclick = async () => {
           state.activeMenu = String(btn.dataset.menu || '').trim();
           state.activeSubmenu = String(btn.dataset.sub || '').trim();
+          window.__whState = state;
           state.currentSheet = null;
           state.currentTable = null;
           if ($('pageTitle')) $('pageTitle').textContent = `${state.activeMenu} — ${state.activeSubmenu}`;
           renderNav();
-          if (typeof window.__whDispatchPanel === 'function') { await window.__whDispatchPanel(); }
-          else if (typeof window.renderPanel === 'function') { await window.renderPanel(); }
-          else { renderPanel(); }
+          const fn = window.__whDispatchPanel || window.renderPanel;
+          if (typeof fn === 'function') { await fn(); }
         };
       });
     }
@@ -449,7 +449,7 @@
         const url = new URL(baseUrl);
         Object.entries({ ...params, _: Date.now() }).forEach(([k, v]) => url.searchParams.set(k, v));
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 4500);
+        const timer = setTimeout(() => controller.abort(), 3200);
         const res = await fetch(url.toString(), { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timer);
         if (!res.ok) {
@@ -1794,8 +1794,8 @@
 
     function isInventorySubmenu() {
       const m = String(state.activeMenu || '').trim().toLowerCase();
-      const s = String(state.activeSubmenu || '').trim().toUpperCase();
-      return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'STOCK', 'INVENTORY READY'].includes(s);
+      const s = String(state.activeSubmenu || '').trim().toUpperCase().replace(/\s+/g, ' ');
+      return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'OUT KLOTER', 'STOCK', 'INVENTORY READY'].includes(s);
     }
 
     async function dispatchPanel() {
@@ -2552,7 +2552,7 @@
         <div class="tarikan-scroll" id="invSc" style="margin-top:10px;"><table><thead><tr id="invH"></tr><tr id="invF" class="rn-col-filter-row"></tr></thead><tbody id="invTb"></tbody></table></div>
       `;
       let statusColIdx = 14, statusFilter = 'ALL';
-      let currentHeaders = [], currentRows = [], currentSheetName = subKey;
+      let currentHeaders = [], currentRows = [], currentSheetName = subKey, parsedItems = [], colF = {}, draw = () => {};
 
       const parseRowDateScore = (v) => {
         const raw = String((v && v[0]) ?? '').trim();
@@ -2572,7 +2572,7 @@
           openEditModal(currentSheetName, currentHeaders, idx, found?(found.values||[]):[], async (ev)=>{
             ev.preventDefault();
             const rowValues = currentHeaders.map((_,i)=>{ const inp=ev.currentTarget.querySelector(`[name="col_${i}"]`); return inp?inp.value:''; });
-            const up = await inventoryApi({ action:'upsert_inventory', token:st.token, type:subKey, rowIndex:idx, row:JSON.stringify(rowValues) });
+            const up = await inventoryApi({ action:'upsert_inventory', token:st.token, type:subKey.replace(/\s+/g,'_'), rowIndex:idx, row:JSON.stringify(rowValues) });
             if (!up || !up.ok) { if($id('modalErr')) $id('modalErr').textContent=(up&&up.message)||'Gagal update.'; return; }
             if ($id('editModal')) $id('editModal').classList.remove('open');
             await loadRows();
@@ -2580,14 +2580,8 @@
         }
       };
 
-      const loadRows = async () => {
-        const r = await inventoryApi({ action:'inventory_meta', token:st.token, type:subKey });
-        if (!r || !r.ok) {
-          if ($id('invBadge')) $id('invBadge').textContent='Error API';
-          if ($id('invTb')) $id('invTb').innerHTML=`<tr><td>${esc((r&&r.message)||'Gagal memuat.')}</td></tr>`;
-          return;
-        }
-        const m = r.meta || {};
+      const invCacheKey = 'wh_inv_cache_' + subKey;
+      const applyInvMeta = (m) => {
         if (m.ptList || m.products || m.units || m.kategori1 || m.locations) {
           meta = {
             ptList: m.ptList && m.ptList.length ? m.ptList : meta.ptList,
@@ -2614,7 +2608,7 @@
         });
 
         if ($id('invBadge')) $id('invBadge').textContent = `${currentSheetName} · ${currentRows.length} Baris`;
-        const parsedItems = currentRows.map(x => parseStockItem(x, currentHeaders));
+        parsedItems = currentRows.map(x => parseStockItem(x, currentHeaders));
 
         if (isStock) {
           const readyCount = parsedItems.filter(it => it.qty > 0).length;
@@ -2633,64 +2627,28 @@
           if ($id('invCntNew')) $id('invCntNew').textContent = String(cntNew);
           if ($id('invCntFinish')) $id('invCntFinish').textContent = String(cntFinish);
         }
-
-        const colF = {};
-        const draw = () => {
-          const q = ($id('invQ')?$id('invQ').value:'').toLowerCase().trim();
-          if (isStock && stockViewMode === 'DASHBOARD') {
-            if ($id('invH')) $id('invH').innerHTML = '<th>Kode Barang</th><th>Nama Barang</th><th>Qty (Klik Detail)</th><th>Sisa Expired</th><th>Lokasi</th>';
-            if ($id('invF')) $id('invF').innerHTML = '';
-            const list = parsedItems.filter(it => {
-              if (stockFilterMode === 'READY' && !(it.qty > 0)) return false;
-              if (!q) return true;
-              return `${it.code} ${it.name} ${it.exp} ${it.loc} ${it.pt}`.toLowerCase().includes(q);
-            });
-            if ($id('invTb')) {
-              $id('invTb').innerHTML = list.slice(0,300).map((it, idx) => {
-                const sisaTxt = it.sisaHari === null ? esc(it.exp) : (it.sisaHari < 0 ? `<span style="color:#b91c1c;font-weight:700;">Expired (${esc(it.exp)})</span>` : `${it.sisaHari} hari (${esc(it.exp)})`);
-                return `<tr>
-                  <td><b>${esc(it.code)}</b></td>
-                  <td>${esc(it.name)}</td>
-                  <td><button type="button" class="act-btn edit-btn stQtyBtn" data-idx="${idx}" style="font-weight:800;">${esc(it.qty)} ${esc(it.unit)} &#9432;</button></td>
-                  <td>${sisaTxt}</td>
-                  <td>${esc(it.loc || '-')}</td>
-                </tr>`;
-              }).join('') || '<tr><td colspan="5">Tidak ada data.</td></tr>';
-              document.querySelectorAll('.stQtyBtn').forEach(btn => {
-                btn.onclick = () => {
-                  const it = list[Number(btn.dataset.idx)];
-                  if (it) openStockDetail(it);
-                };
-              });
-            }
-            return;
-          }
-
-          if ($id('invH')) $id('invH').innerHTML = (isStock?'':'<th>Aksi</th>') + currentHeaders.map(h=>`<th>${esc(h)}</th>`).join('');
-          if ($id('invF')) $id('invF').innerHTML = (isStock?'':'<th>Filter</th>') + currentHeaders.map((h,i)=>`<th><input class="rn-col-filter invCF" data-c="${i}" placeholder="Filter ${esc(h)}..." /></th>`).join('');
-          const list = currentRows.filter(x=>{
-            const v=x.values||[];
-            const it = parseStockItem(x, currentHeaders);
-            if (isStock && stockFilterMode === 'READY' && !(it.qty > 0)) return false;
-            if (isIn && statusFilter !== 'ALL') {
-              const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
-              if (statusFilter === 'NEW' && stVal !== 'NEW') return false;
-              if (statusFilter === 'FINISH' && !(stVal === 'FINISH' || stVal === 'DONE' || stVal === 'SELESAI')) return false;
-            }
-            if (q && !v.some(c=>String(c??'').toLowerCase().includes(q))) return false;
-            for (let i=0;i<currentHeaders.length;i++){ const f=String(colF[i]||'').trim().toLowerCase(); if(f && !String(v[i]??'').toLowerCase().includes(f)) return false; }
-            return true;
-          });
-          if ($id('invTb')) $id('invTb').innerHTML = list.slice(0,300).map(x=>{
-            const v=x.values||[];
-            return '<tr>'+(isStock?'':`<td><button type="button" class="act-btn edit-btn invE" data-r="${x.rowIndex}">Edit</button></td>`)+currentHeaders.map((_,i)=>`<td>${esc(v[i]??'')}</td>`).join('')+'</tr>';
-          }).join('') || `<tr><td colspan="${currentHeaders.length+(isStock?0:1)}">Tidak ada data.</td></tr>`;
-          document.querySelectorAll('.invE').forEach(btn=>{
-            btn.onclick = () => openEditForRow(Number(btn.dataset.r));
-          });
-          document.querySelectorAll('.invCF').forEach(inp=>{ inp.oninput=()=>{ colF[Number(inp.dataset.c)]=inp.value; draw(); }; });
-        };
         draw();
+      };
+
+      const loadRows = async () => {
+        try {
+          const rawC = sessionStorage.getItem(invCacheKey);
+          if (rawC) {
+            const parsedC = JSON.parse(rawC);
+            if (parsedC && parsedC.ts && (Date.now() - parsedC.ts) < 60000 && parsedC.meta) {
+              applyInvMeta(parsedC.meta);
+            }
+          }
+        } catch (_) {}
+        const r = await inventoryApi({ action:'inventory_meta', token:st.token, type:subKey });
+        if (!r || !r.ok) {
+          if ($id('invBadge')) $id('invBadge').textContent='Error API';
+          if ($id('invTb')) $id('invTb').innerHTML=`<tr><td>${esc((r&&r.message)||'Gagal memuat.')}</td></tr>`;
+          return;
+        }
+        const m = r.meta || {};
+        try { sessionStorage.setItem(invCacheKey, JSON.stringify({ ts: Date.now(), meta: m })); } catch (_) {}
+        applyInvMeta(m);
         if ($id('invQ')) $id('invQ').oninput = draw;
         if (isStock) {
           if ($id('stViewDash')) $id('stViewDash').onclick = () => {
@@ -2725,139 +2683,6 @@
             btn.classList.add('active');
             statusFilter = stKey;
             if ($id('invQ')) $id('invQ').dispatchEvent(new Event('input'));
-          };
-        });
-      }
-      if ($id('invL')) $id('invL').onclick=()=>{ const b=$id('invSc'); if(b){ b.scrollLeft=Math.max(0,b.scrollLeft-360); } };
-      if ($id('invR')) $id('invR').onclick=()=>{ const b=$id('invSc'); if(b){ b.scrollLeft=b.scrollLeft+360; } };
-            await loadRows();
-            if ($id('invNewPopupModal') && $id('invNewPopupModal').classList.contains('open')) renderNewPopupTable();
-          });
-        }
-      };
-
-      const renderNewPopupTable = () => {
-        const q = ($id('invNewPopupQ') ? $id('invNewPopupQ').value : '').toLowerCase().trim();
-        const newList = currentRows.filter(x => {
-          const v = x.values || [];
-          const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
-          if (stVal !== 'NEW') return false;
-          if (q && !v.some(c => String(c ?? '').toLowerCase().includes(q))) return false;
-          return true;
-        });
-        if ($id('invNewPopupBadge')) $id('invNewPopupBadge').textContent = `${newList.length} Baris NEW`;
-        if ($id('invNewPopupH')) $id('invNewPopupH').innerHTML = (isStock?'':'<th>Aksi</th>') + currentHeaders.map(h=>`<th>${esc(h)}</th>`).join('');
-        if ($id('invNewPopupTb')) {
-          $id('invNewPopupTb').innerHTML = newList.map(x => {
-            const v = x.values || [];
-            return '<tr>'+(isStock?'':`<td><button type="button" class="act-btn edit-btn invNewE" data-r="${x.rowIndex}">Edit</button></td>`)+currentHeaders.map((_,i)=>`<td>${esc(v[i]??'')}</td>`).join('')+'</tr>';
-          }).join('') || `<tr><td colspan="${currentHeaders.length+(isStock?0:1)}">Tidak ada barang berstatus NEW.</td></tr>`;
-          document.querySelectorAll('.invNewE').forEach(btn => {
-            btn.onclick = () => openEditForRow(Number(btn.dataset.r));
-          });
-        }
-      };
-
-      const openNewPopup = () => {
-        if ($id('invNewPopupQ')) $id('invNewPopupQ').value = '';
-        renderNewPopupTable();
-        if ($id('invNewPopupModal')) $id('invNewPopupModal').classList.add('open');
-      };
-      if ($id('invCloseNewPopupBtn')) {
-        $id('invCloseNewPopupBtn').onclick = () => {
-          if ($id('invNewPopupModal')) $id('invNewPopupModal').classList.remove('open');
-        };
-      }
-      if ($id('invNewPopupQ')) $id('invNewPopupQ').oninput = renderNewPopupTable;
-
-      const loadRows = async () => {
-        const r = await inventoryApi({ action:'inventory_meta', token:st.token, type:subKey });
-        if (!r || !r.ok) {
-          if ($id('invBadge')) $id('invBadge').textContent='Error API';
-          if ($id('invTb')) $id('invTb').innerHTML=`<tr><td>${esc((r&&r.message)||'Gagal memuat.')}</td></tr>`;
-          return;
-        }
-        const m = r.meta || {};
-        if (m.ptList || m.products || m.units || m.kategori1 || m.locations) {
-          meta = {
-            ptList: m.ptList && m.ptList.length ? m.ptList : meta.ptList,
-            products: m.products || meta.products,
-            units: m.units || meta.units,
-            kategori1: m.kategori1 && m.kategori1.length ? m.kategori1 : meta.kategori1,
-            kategori2Rows: m.kategori2Rows || meta.kategori2Rows,
-            locations: (m.locations && m.locations.length) ? m.locations : meta.locations
-          };
-        }
-        const { sheetName, headers=[], rows=[] } = m;
-        currentSheetName = sheetName || subKey;
-        currentHeaders = headers;
-        statusColIdx = Math.max(0, headers.findIndex(h => String(h||'').trim().toUpperCase() === 'STATUS'));
-
-        // Sort: NEW selalu di atas, lalu kedatangan terbaru ke terlama
-        currentRows = rows.slice().sort((a, b) => {
-          const va = a.values || [], vb = b.values || [];
-          const sa = String(va[statusColIdx] ?? va[14] ?? '').trim().toUpperCase() === 'NEW' ? 0 : 1;
-          const sb = String(vb[statusColIdx] ?? vb[14] ?? '').trim().toUpperCase() === 'NEW' ? 0 : 1;
-          if (sa !== sb) return sa - sb;
-          const da = parseRowDateScore(va), db = parseRowDateScore(vb);
-          if (da !== db) return db - da;
-          return Number(b.rowIndex || 0) - Number(a.rowIndex || 0);
-        });
-
-        if ($id('invBadge')) $id('invBadge').textContent = `${currentSheetName} · ${currentRows.length} Baris`;
-        const updateDash = () => {
-          if (!isIn) return;
-          let cntNew = 0, cntFinish = 0;
-          currentRows.forEach(x => {
-            const v = x.values || [];
-            const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
-            if (stVal === 'NEW') cntNew++;
-            else if (stVal === 'FINISH' || stVal === 'DONE' || stVal === 'SELESAI') cntFinish++;
-          });
-          if ($id('invCntAll')) $id('invCntAll').textContent = String(currentRows.length);
-          if ($id('invCntNew')) $id('invCntNew').textContent = String(cntNew);
-          if ($id('invCntFinish')) $id('invCntFinish').textContent = String(cntFinish);
-        };
-        updateDash();
-        const colF = {};
-        if ($id('invH')) $id('invH').innerHTML = (isStock?'':'<th>Aksi</th>') + currentHeaders.map(h=>`<th>${esc(h)}</th>`).join('');
-        if ($id('invF')) $id('invF').innerHTML = (isStock?'':'<th>Filter</th>') + currentHeaders.map((h,i)=>`<th><input class="rn-col-filter invCF" data-c="${i}" placeholder="Filter ${esc(h)}..." /></th>`).join('');
-        const draw = () => {
-          const q = ($id('invQ')?$id('invQ').value:'').toLowerCase().trim();
-          const list = currentRows.filter(x=>{
-            const v=x.values||[];
-            if (isIn && statusFilter !== 'ALL') {
-              const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
-              if (statusFilter === 'NEW' && stVal !== 'NEW') return false;
-              if (statusFilter === 'FINISH' && !(stVal === 'FINISH' || stVal === 'DONE' || stVal === 'SELESAI')) return false;
-            }
-            if (q && !v.some(c=>String(c??'').toLowerCase().includes(q))) return false;
-            for (let i=0;i<currentHeaders.length;i++){ const f=String(colF[i]||'').trim().toLowerCase(); if(f && !String(v[i]??'').toLowerCase().includes(f)) return false; }
-            return true;
-          });
-          if ($id('invTb')) $id('invTb').innerHTML = list.slice(0,300).map(x=>{
-            const v=x.values||[];
-            return '<tr>'+(isStock?'':`<td><button type="button" class="act-btn edit-btn invE" data-r="${x.rowIndex}">Edit</button></td>`)+currentHeaders.map((_,i)=>`<td>${esc(v[i]??'')}</td>`).join('')+'</tr>';
-          }).join('') || `<tr><td colspan="${currentHeaders.length+(isStock?0:1)}">Tidak ada data.</td></tr>`;
-          document.querySelectorAll('.invE').forEach(btn=>{
-            btn.onclick = () => openEditForRow(Number(btn.dataset.r));
-          });
-        };
-        draw();
-        if ($id('invQ')) $id('invQ').oninput = draw;
-        document.querySelectorAll('.invCF').forEach(inp=>{ inp.oninput=()=>{ colF[Number(inp.dataset.c)]=inp.value; draw(); }; });
-      };
-      if (isIn) {
-        if ($id('invB1')) $id('invB1').onclick=()=>openInForm('BARCODE',loadRows);
-        if ($id('invB2')) $id('invB2').onclick=()=>openInForm('MAKE',loadRows);
-        document.querySelectorAll('#invDash .inv-status-pill').forEach(btn => {
-          btn.onclick = () => {
-            const stKey = btn.dataset.st || 'ALL';
-            document.querySelectorAll('#invDash .inv-status-pill').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            statusFilter = stKey;
-            if ($id('invQ')) $id('invQ').dispatchEvent(new Event('input'));
-            // Popup Daftar Barang Status NEW dihapus sesuai permintaan
           };
         });
       }
