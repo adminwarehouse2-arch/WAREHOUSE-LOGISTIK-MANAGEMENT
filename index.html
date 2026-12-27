@@ -1831,7 +1831,9 @@
     const FALLBACK_LOCATIONS = [
       '1.A','1.B','1.C','2.A','2.B','2.C','3.A','3.B','3.C','4.A','4.B','4.C','5.A','5.B','5.C',
       '6.A','6.B','6.C','7.A','7.B','7.C','8.A','8.B','8.C','9.A','9.B','9.C','10.A','10.B','10.C',
-      'A.1','A.2','A.3','A.4','A.5','B.1','B.2'
+      '11.A','11.B','11.C','12.A','12.B','12.C','13.A','13.B','13.C','14.A','14.B','14.C','15.A','15.B','15.C',
+      '16.A','16.B','16.C','17.A','17.B','17.C','17.D','18.A','18.B','19.A','19.B',
+      'A.1','A.2','A.3','A.4','A.5','B.1','B.2','CONTAINER'
     ];
     let meta = {
       ptList:['OAS','HAB','BCL','IHS','HBS'],
@@ -1886,15 +1888,28 @@
     function normalizeDigits(str) {
       return String(str || '').replace(/\D+/g, '');
     }
+    function getProdField(p, keys) {
+      if (!p || typeof p !== 'object') return '';
+      for (const k of keys) {
+        if (p[k] !== undefined && p[k] !== null && String(p[k]).trim() !== '') {
+          return String(p[k]).trim();
+        }
+      }
+      return '';
+    }
     function findProd(code) {
       const up = String(code || '').trim().toUpperCase();
       if (!up) return null;
-      return (meta.products || []).find(p => String(p.code || '').trim().toUpperCase() === up) || null;
+      return (meta.products || []).find(p => {
+        const c = getProdField(p, ['code','kode','kodeBarang','kode_barang','sku','itemCode','item_code']).toUpperCase();
+        return c === up;
+      }) || null;
     }
     function getUnitsForProduct(code, fbUnit) {
       const pr = findProd(code);
+      const prUnit = pr ? getProdField(pr, ['unit','uom','satuan','unitName','unit_name']) : '';
       const set = new Set();
-      if (pr && pr.unit) set.add(String(pr.unit).trim());
+      if (prUnit) set.add(prUnit);
       if (fbUnit) set.add(String(fbUnit).trim());
       if (!set.size) {
         (meta.units || []).forEach(u => { if (u) set.add(String(u).trim()); });
@@ -1906,21 +1921,30 @@
       const locs = Array.isArray(meta.locations) && meta.locations.length ? meta.locations : FALLBACK_LOCATIONS;
       const seen = new Set();
       const out = [];
+      const addItem = (area, loc) => {
+        const cleanLoc = String(loc || '').trim();
+        const cleanArea = String(area || '').trim();
+        if (!cleanLoc) return;
+        const key = (cleanArea + '|' + cleanLoc).toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push({ value: cleanLoc, label: cleanArea ? `${cleanLoc} (${cleanArea})` : cleanLoc });
+      };
       locs.forEach(item => {
         if (typeof item === 'object' && item !== null) {
-          const area = String(item.area || '').trim();
-          const loc = String(item.lokasi || item.location || item.name || '').trim();
-          if (!loc) return;
-          const label = area ? `${loc} (${area})` : loc;
-          if (!seen.has(loc.toLowerCase())) {
-            seen.add(loc.toLowerCase());
-            out.push({ value: loc, label });
-          }
+          addItem(
+            item.area || item.AREA || item.group || '',
+            item.lokasi || item.LOKASI || item.location || item.name || item.code || ''
+          );
         } else {
-          const loc = String(item || '').trim();
-          if (!loc || seen.has(loc.toLowerCase())) return;
-          seen.add(loc.toLowerCase());
-          out.push({ value: loc, label: loc });
+          const s = String(item || '').trim();
+          if (!s) return;
+          if (s.includes('|')) {
+            const [a, l] = s.split('|');
+            addItem(a, l);
+          } else {
+            addItem('', s);
+          }
         }
       });
       return out;
@@ -1932,8 +1956,8 @@
       let gPack = '', gCtn = '', hit = null, matchedAsCtn = false;
 
       for (const p of (meta.products || [])) {
-        const gp = String(p.gtinPack || '').trim();
-        const gc = String(p.gtinCtn || '').trim();
+        const gp = getProdField(p, ['gtinPack','gtin_pack','gtinpack','ean','barcodePack','barcode_pack']);
+        const gc = getProdField(p, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton','barcodeCtn','barcode_ctn']);
         const gpD = normalizeDigits(gp);
         const gcD = normalizeDigits(gc);
         if (gp && (t.includes(gp) || (gpD && digits.includes(gpD)))) {
@@ -1953,22 +1977,27 @@
 
       if (!hit && firstDigits) {
         for (const p of (meta.products || [])) {
-          const gpD = normalizeDigits(p.gtinPack);
-          const gcD = normalizeDigits(p.gtinCtn);
-          if (gpD && gpD === firstDigits) { gPack = p.gtinPack; hit = p; matchedAsCtn = false; break; }
-          if (gcD && gcD === firstDigits) { gCtn = p.gtinCtn; hit = p; matchedAsCtn = true; break; }
+          const gp = getProdField(p, ['gtinPack','gtin_pack','gtinpack','ean']);
+          const gc = getProdField(p, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton']);
+          const gpD = normalizeDigits(gp);
+          const gcD = normalizeDigits(gc);
+          if (gpD && gpD === firstDigits) { gPack = gp; hit = p; matchedAsCtn = false; break; }
+          if (gcD && gcD === firstDigits) { gCtn = gc; hit = p; matchedAsCtn = true; break; }
         }
       }
 
       if (!hit) {
-        hit = (meta.products || []).find(p => p.code && up.includes(String(p.code).trim().toUpperCase())) || null;
+        hit = (meta.products || []).find(p => {
+          const c = getProdField(p, ['code','kode','kodeBarang','kode_barang','sku']);
+          return c && up.includes(c.toUpperCase());
+        }) || null;
       }
 
       let parsedName = '';
       if (hit) {
-        gPack = gPack || String(hit.gtinPack || '').trim();
-        gCtn = gCtn || String(hit.gtinCtn || '').trim();
-        parsedName = String(hit.name || '').trim();
+        gPack = gPack || getProdField(hit, ['gtinPack','gtin_pack','gtinpack','ean']);
+        gCtn = gCtn || getProdField(hit, ['gtinCtn','gtin_ctn','gtinctn','gtinKarton','gtin_karton']);
+        parsedName = getProdField(hit, ['name','nama','namaBarang','nama_barang','productName','product_name']);
       } else if (parts.length >= 2) {
         parsedName = parts[1] || '';
       }
@@ -1982,13 +2011,16 @@
         }
       }
 
+      const hitCode = hit ? getProdField(hit, ['code','kode','kodeBarang','kode_barang','sku']) : '';
+      const hitUnit = hit ? getProdField(hit, ['unit','uom','satuan','unitName','unit_name']) : '';
+
       return {
         gtinPack: gPack,
         gtinCtn: gCtn,
         isCtn: matchedAsCtn,
-        code: hit ? String(hit.code || '').trim() : '',
+        code: hitCode,
         name: parsedName,
-        unit: hit ? String(hit.unit || '').trim() : ''
+        unit: hitUnit
       };
     }
 
@@ -2071,7 +2103,7 @@
             <div><label>Tanggal</label><input id="inTgl" value="${esc(nowStr())}" readonly style="background:#f1f5f9" /></div>
             <div><label>PT</label><select id="inPt">${(meta.ptList||[]).map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
             <div><label>Barcode 1</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
-            <div><label>Kode Barang (Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode (mis. GRBA0033)..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>`<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('')}</datalist></div>
+            <div><label>Kode Barang (Master)</label><input id="inCodeM" list="invCodeDL" placeholder="Ketik kode (mis. GRBA0033)..." /><datalist id="invCodeDL">${(meta.products||[]).map(p=>{ const c=getProdField(p,['code','kode','kodeBarang','kode_barang','sku']); const n=getProdField(p,['name','nama','namaBarang','nama_barang']); return `<option value="${esc(c)}">${esc(n)}</option>`; }).join('')}</datalist></div>
             <div><label>Nama Barang (Master)</label><input id="inNameM" readonly style="background:#f1f5f9" /></div>
             <div><label>Qty</label><input id="inQtyM" type="number" step="any" /></div>
             <div><label>Unit (Master)</label><select id="inUnitM"></select></div>
@@ -2099,8 +2131,8 @@
             <div><label>Barcode 2</label><input value="Diabaikan" disabled style="background:#f1f5f9" /></div>
             <div><label>GTIN Pack</label><input id="inGP" readonly style="background:#f1f5f9" /></div>
             <div><label>GTIN Karton</label><input id="inGC" readonly style="background:#f1f5f9" /></div>
-            <div><label>Kode Barang (Dari Barcode)</label><input id="inCode" readonly style="background:#f1f5f9" /></div>
-            <div><label>Nama Barang (Dari Barcode / Master)</label><input id="inName" readonly style="background:#f1f5f9" /></div>
+            <div><label>Kode Barang (Dari GTIN / Master)</label><input id="inCode" readonly style="background:#f1f5f9" /></div>
+            <div><label>Nama Barang (Dari GTIN / Master)</label><input id="inName" readonly style="background:#f1f5f9" /></div>
             <div><label>Qty</label><input id="inQty" type="number" step="any" /></div>
             <div><label>Unit (Master)</label><select id="inUnit"></select></div>
             <div><label>Expired Date (DD MMM YYYY)</label><input id="inExp" placeholder="28 Feb 2028" /></div>
@@ -2132,14 +2164,15 @@
         const upd = () => {
           const code = ($id('inCodeM') ? $id('inCodeM').value : '').trim();
           const pr = findProd(code);
-          const name = pr ? String(pr.name || '').trim() : '';
+          const name = pr ? getProdField(pr, ['name','nama','namaBarang','nama_barang','productName','product_name']) : '';
+          const prUnit = pr ? getProdField(pr, ['unit','uom','satuan','unitName','unit_name']) : '';
           if ($id('inNameM')) $id('inNameM').value = name;
-          const us = getUnitsForProduct(code, pr ? pr.unit : '');
+          const us = getUnitsForProduct(code, prUnit);
           const prev = $id('inUnitM') ? $id('inUnitM').value : '';
           if ($id('inUnitM')) {
             $id('inUnitM').innerHTML = us.map(u=>`<option>${esc(u)}</option>`).join('');
             if (prev && us.includes(prev)) $id('inUnitM').value = prev;
-            else if (pr && pr.unit && us.includes(pr.unit)) $id('inUnitM').value = pr.unit;
+            else if (prUnit && us.includes(prUnit)) $id('inUnitM').value = prUnit;
           }
           const unitVal = $id('inUnitM') ? $id('inUnitM').value : '';
           if ($id('inBc2')) {
@@ -2173,10 +2206,10 @@
           if (stEl) {
             if (m.code || m.name) {
               stEl.style.color = '#0f766e';
-              stEl.textContent = `Terdeteksi: ${m.code || '-'} — ${m.name || '-'} (${m.isCtn ? 'GTIN CTN' : 'Barcode'})`;
+              stEl.textContent = `Terdeteksi: ${m.code || '-'} — ${m.name || '-'} (${m.isCtn ? 'GTIN CTN' : 'GTIN Pack'})`;
             } else {
               stEl.style.color = '#b45309';
-              stEl.textContent = 'Barcode belum cocok di MASTER PRODUK — pastikan GTIN/Kode sudah terdaftar di master.';
+              stEl.textContent = 'GTIN belum cocok di MASTER PRODUK — pastikan GTIN Pack/CTN sudah terdaftar di master.';
             }
           }
         };
@@ -2204,7 +2237,8 @@
             const code = v('inCodeM').trim();
             const pr = findProd(code);
             if (!pr) { if ($id('invModalErr')) $id('invModalErr').textContent = 'Kode Barang tidak ada di MASTER PRODUK.'; return; }
-            row = [v('inTgl'),v('inPt'),'',v('inBc2'),'','',code,pr.name || v('inNameM'),v('inQtyM'),v('inUnitM'),fmtDate(v('inExpM')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
+            const prName = getProdField(pr, ['name','nama','namaBarang','nama_barang']) || v('inNameM');
+            row = [v('inTgl'),v('inPt'),'',v('inBc2'),'','',code,prName,v('inQtyM'),v('inUnitM'),fmtDate(v('inExpM')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
           } else {
             row = [v('inTgl'),v('inPt'),v('inBc1'),'',v('inGP'),v('inGC'),v('inCode'),v('inName'),v('inQty'),v('inUnit'),fmtDate(v('inExp')),v('inK1'),v('inK2'),v('inLoc'),'NEW',v('inUser'),v('inKet')];
           }
@@ -2238,6 +2272,7 @@
         </div>
         <div class="tarikan-scroll" id="invSc" style="margin-top:10px;"><table><thead><tr id="invH"></tr><tr id="invF" class="rn-col-filter-row"></tr></thead><tbody id="invTb"></tbody></table></div>
       `;
+      let statusColIdx = 14, statusFilter = 'ALL';
       const loadRows = async () => {
         const r = await inventoryApi({ action:'inventory_meta', token:st.token, type:subKey });
         if (!r || !r.ok) {
@@ -2256,7 +2291,6 @@
             locations: (m.locations && m.locations.length) ? m.locations : meta.locations
           };
         }
-        let statusColIdx = 14, statusFilter = 'ALL';
         const { sheetName, headers=[], rows=[] } = m;
         if ($id('invBadge')) $id('invBadge').textContent = `${sheetName || subKey} · ${rows.length} Baris`;
         statusColIdx = Math.max(0, headers.findIndex(h => String(h||'').trim().toUpperCase() === 'STATUS'));
