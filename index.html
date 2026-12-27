@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230b8793%22/><text x=%2216%22 y=%2222%22 font-size=%2214%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%23fff%22>GR</text></svg>" />
-  <title>GREEN REBEL — WH System (v56)</title>
+  <title>GREEN REBEL — WH System (v57)</title>
   <style>
     :root { --teal: #0b8793; --teal-dark: #086770; --green: #16a34a; --bg: #f4f6f8; --border: #dce3e8; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
@@ -739,6 +739,13 @@
       await loadMasters(false);
       if (state.activeMenu === 'Master' && state.currentSheet) {
         await openMasterSheet(state.currentSheet, false);
+      } else if (typeof window.__whDispatchPanel === 'function') {
+        try {
+          const m = String(state.activeMenu || '').trim().toLowerCase();
+          const s = String(state.activeSubmenu || '').trim().toUpperCase().replace(/\s+/g, '_');
+          if (m === 'inventory' && s) sessionStorage.removeItem('wh_inv_cache_v57_' + String(state.activeSubmenu || '').trim().toUpperCase());
+        } catch (_) {}
+        await window.__whDispatchPanel();
       }
     };
 
@@ -1599,7 +1606,7 @@
         }
       }
 
-      const RN_CACHE_KEY = 'wh_rn_meta_cache_v56';
+      const RN_CACHE_KEY = 'wh_rn_meta_cache_v57';
       function applyMetaToUi(nextMeta) {
         meta = nextMeta || meta;
         if ($('rnBadge')) $('rnBadge').textContent = `${meta.sheetName || 'ROUTING NEW'} · ${meta.rowCount || (meta.rows || []).length} Baris`;
@@ -2582,7 +2589,7 @@
         }
       };
 
-      const invCacheKey = 'wh_inv_cache_v56_' + subKey;
+      const invCacheKey = 'wh_inv_cache_v57_' + subKey;
       const applyInvMeta = (m) => {
         if (m.ptList || m.products || m.units || m.kategori1 || m.locations) {
           meta = {
@@ -2632,6 +2639,95 @@
           if ($id('invCntFinish')) $id('invCntFinish').textContent = String(cntFinish);
         }
         draw();
+      };
+
+      draw = () => {
+        const hEl = $id('invH');
+        const fEl = $id('invF');
+        const tbEl = $id('invTb');
+        if (!hEl || !tbEl) return;
+
+        const q = ($id('invQ') ? $id('invQ').value : '').toLowerCase().trim();
+        const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+
+        if (isStock) {
+          const list = parsedItems.filter(it => {
+            if (stockFilterMode === 'READY' && !(it.qty > 0)) return false;
+            if (!terms.length) return true;
+            const hay = `${it.code} ${it.name} ${it.exp} ${it.loc} ${it.pt} ${it.k1} ${it.k2} ${it.ket} ${(it.values||[]).join(' ')}`.toLowerCase();
+            return terms.every(t => hay.includes(t));
+          });
+
+          if (stockViewMode === 'DASHBOARD') {
+            hEl.innerHTML = '<th>Kode</th><th>Nama Barang</th><th>Qty / Sisa</th><th>Unit</th><th>Expired</th><th>Sisa Hari</th><th>Lokasi</th><th>PT</th><th>Kategori</th><th>Aksi</th>';
+            if (fEl) fEl.innerHTML = '';
+            if (!list.length) {
+              tbEl.innerHTML = '<tr><td colspan="10">Tidak ada data produk STOCK sesuai filter.</td></tr>';
+              return;
+            }
+            tbEl.innerHTML = list.map((it, idx) => {
+              const sisaTxt = it.sisaHari === null ? '-' : (it.sisaHari < 0 ? `EXP (${Math.abs(it.sisaHari)}h)` : `${it.sisaHari}h`);
+              return `<tr>
+                <td>${esc(it.code)}</td>
+                <td>${esc(it.name)}</td>
+                <td><button type="button" class="act-btn edit-btn st-qty-btn" data-idx="${idx}">${esc(it.qty)}</button></td>
+                <td>${esc(it.unit)}</td>
+                <td>${esc(it.exp)}</td>
+                <td>${esc(sisaTxt)}</td>
+                <td>${esc(it.loc || '-')}</td>
+                <td>${esc(it.pt || '-')}</td>
+                <td>${esc(it.k1 || '-')}${it.k2 ? ' / ' + esc(it.k2) : ''}</td>
+                <td><button type="button" class="act-btn edit-btn st-detail-btn" data-idx="${idx}">Detail</button></td>
+              </tr>`;
+            }).join('');
+            tbEl.querySelectorAll('.st-qty-btn, .st-detail-btn').forEach(btn => {
+              btn.onclick = () => {
+                const it = list[Number(btn.dataset.idx)];
+                if (it) openStockDetail(it);
+              };
+            });
+            return;
+          }
+        }
+
+        const headers = currentHeaders.length ? currentHeaders : ['Data'];
+        hEl.innerHTML = headers.map(h => `<th>${esc(h)}</th>`).join('') + '<th>Aksi</th>';
+        if (fEl && fEl.dataset.hdrKey !== headers.join('|')) {
+          fEl.dataset.hdrKey = headers.join('|');
+          fEl.innerHTML = headers.map((h, i) => `<th><input type="text" class="rn-col-filter" data-cf="${i}" value="${esc(colF[i] || '')}" placeholder="Filter..." /></th>`).join('') + '<th>-</th>';
+          fEl.querySelectorAll('[data-cf]').forEach(inp => {
+            inp.oninput = () => { colF[Number(inp.dataset.cf)] = inp.value; draw(); };
+          });
+        }
+
+        const filtered = currentRows.filter(r => {
+          const v = Array.isArray(r.values) ? r.values : r;
+          const stVal = String(v[statusColIdx] ?? v[14] ?? '').trim().toUpperCase();
+          if (isIn && statusFilter !== 'ALL') {
+            if (statusFilter === 'NEW' && stVal !== 'NEW') return false;
+            if (statusFilter === 'FINISH' && !['FINISH','DONE','SELESAI'].includes(stVal)) return false;
+          }
+          for (let i = 0; i < headers.length; i++) {
+            const fv = String(colF[i] || '').trim().toLowerCase();
+            if (fv && !String(v[i] ?? '').toLowerCase().includes(fv)) return false;
+          }
+          if (!terms.length) return true;
+          const hay = v.map(x => String(x ?? '')).join(' ').toLowerCase();
+          return terms.every(t => hay.includes(t));
+        });
+
+        if (!filtered.length) {
+          tbEl.innerHTML = `<tr><td colspan="${headers.length + 1}">Tidak ada data di ${esc(currentSheetName)}.</td></tr>`;
+          return;
+        }
+        tbEl.innerHTML = filtered.map(r => {
+          const v = Array.isArray(r.values) ? r.values : r;
+          const cells = headers.map((_, i) => `<td>${esc(v[i] ?? '')}</td>`).join('');
+          return `<tr>${cells}<td><button type="button" class="act-btn edit-btn inv-row-edit" data-row="${r.rowIndex}">Edit</button></td></tr>`;
+        }).join('');
+        tbEl.querySelectorAll('.inv-row-edit').forEach(btn => {
+          btn.onclick = () => openEditForRow(Number(btn.dataset.row));
+        });
       };
 
       const loadRows = async () => {
