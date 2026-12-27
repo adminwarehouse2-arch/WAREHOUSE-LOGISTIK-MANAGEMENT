@@ -230,7 +230,9 @@
     const TARIKAN_STANDALONE_URL = 'https://script.google.com/macros/s/AKfycbw1NbexD0IAAvm9kHx9HFjNoYTlveel82WUNFXOR8cVquKYP4dirp8zKgwVapeT9zQ5gg/exec';
     const USE_STANDALONE_TARIKAN = true;
     const ROUTING_API_URL = 'https://script.google.com/macros/s/AKfycbz_7dfFCqXnQfjGfvGcV56yjbkIu8yUL-ZR7iCLShQgUjNLKMZ2ZsqRnKU0wvp1phax/exec';
+    const INVENTORY_API_URL = 'https://script.google.com/macros/s/AKfycbxCp5fg2a8so5qJIL4RbffF3P7yV9I9wAAwBSh_rQQ8-_9-L9cqc4AslXE66R4j5kW8/exec';
     function routingApi(params) { return callEndpoint(ROUTING_API_URL, params); }
+    function inventoryApi(params) { return callEndpoint(INVENTORY_API_URL, params); }
     function getTarikanEndpoint() { return USE_STANDALONE_TARIKAN ? TARIKAN_STANDALONE_URL : TARIKAN_API_URL; }
 
     const DEFAULT_MENUS = [
@@ -747,6 +749,7 @@
       const sub = String(state.activeSubmenu || '').toLowerCase();
       if (sub.includes('pending transaction')) return 'pending';
       if (sub.includes('product sales') || sub.includes('produk sales') || sub.includes('recapitulation')) return 'sales';
+      if (sub.includes('good delivery') || sub.includes('goods delivery')) return 'delivery';
       return null;
     }
 
@@ -775,8 +778,13 @@
     async function renderTarikanPanel() {
       const reportType = getTarikanReportType();
       const isSales = reportType === 'sales';
-      const primarySheetName = isSales ? 'PRODUK SALES REKAPITULATION REPORT' : 'PENDING TRANSACTION REPORT';
-      const fallbackSheetName = isSales ? 'TARIKAN DATA' : 'TARIKAN DATA TRANSAKSI';
+      const isDelivery = reportType === 'delivery';
+      const primarySheetName = isSales
+        ? 'PRODUK SALES REKAPITULATION REPORT'
+        : (isDelivery ? 'GOODS DELIVERY RECAPITULATION REPORT' : 'PENDING TRANSACTION REPORT');
+      const fallbackSheetName = isSales
+        ? 'TARIKAN DATA'
+        : (isDelivery ? 'GOODS DELIVERY RECAPITULATION REPORT' : 'TARIKAN DATA TRANSAKSI');
       const defaultHeaders = isSales ? SALES_HEADERS.slice() : PENDING_HEADERS.slice();
 
       $('panel').innerHTML = `
@@ -1185,7 +1193,8 @@
 
       const defaultHeaders = [
         'Tanggal Kirim','Armada','Customer','Transaction Number','Destination','PT',
-        'STATUS','Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
+        'STATUS','STATUS PICKING','STATUS FULL','STATUS TIDAK FULL','STATUS PENGIRIMAN',
+        'Part 2','Part 3','Part 4','Part 5','Noted Tidak Jadi Kirim','Noted Closed'
       ];
 
       function openRnModal() {
@@ -1731,13 +1740,64 @@
 
     function isTarikanSubmenu() {
       const sub = String(state.activeSubmenu || '').toLowerCase();
-      return sub.includes('pending transaction') || sub.includes('product sales') || sub.includes('produk sales') || sub.includes('recapitulation');
+      return sub.includes('pending transaction')
+        || sub.includes('product sales')
+        || sub.includes('produk sales')
+        || sub.includes('recapitulation')
+        || sub.includes('good delivery')
+        || sub.includes('goods delivery');
+    }
+
+    function isInventorySubmenu() {
+      const m = String(state.activeMenu || '').trim().toLowerCase();
+      const s = String(state.activeSubmenu || '').trim().toUpperCase();
+      return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'STOCK'].includes(s);
+    }
+
+    async function renderInventoryPanel() {
+      const subKey = String(state.activeSubmenu || 'STOCK').trim().toUpperCase();
+      $('panel').innerHTML = `
+        <div class="meta-row">
+          <div>
+            <h3 style="margin:0">Inventory — ${escapeHtml(subKey)}</h3>
+            <div style="font-size:12px;color:#64748b;margin-top:2px;">Sumber: Spreadsheet INVENTORY · Endpoint INVENTORY API</div>
+          </div>
+          <span class="badge" id="invBadge">Memuat...</span>
+        </div>
+        <input id="invSearch" class="search-input" placeholder="Cari PT, Kode Barang, Nama Barang, Lokasi..." />
+        <div class="tarikan-scroll" id="invScroll" style="margin-top:10px;">
+          <table><thead><tr id="invHead"></tr></thead><tbody id="invBody"></tbody></table>
+        </div>
+      `;
+      const res = await inventoryApi({ action: 'inventory_meta', token: state.token, type: subKey });
+      if (!res || !res.ok) {
+        if ($('invBadge')) $('invBadge').textContent = 'Error API';
+        if ($('invBody')) $('invBody').innerHTML = `<tr><td>${escapeHtml((res && res.message) || 'Gagal memuat Inventory.')}</td></tr>`;
+        return;
+      }
+      const { sheetName, headers = [], rows = [] } = res.meta || {};
+      if ($('invBadge')) $('invBadge').textContent = `${sheetName} · ${rows.length} Baris`;
+      if ($('invHead')) $('invHead').innerHTML = headers.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+      const draw = (q = '') => {
+        const t = q.toLowerCase().trim();
+        const list = t ? rows.filter(r => (r.values || []).some(v => String(v ?? '').toLowerCase().includes(t))) : rows;
+        if ($('invBody')) {
+          $('invBody').innerHTML = list.slice(0, 300).map(r =>
+            '<tr>' + headers.map((_, i) => `<td>${escapeHtml((r.values || [])[i] ?? '')}</td>`).join('') + '</tr>'
+          ).join('') || `<tr><td colspan="${headers.length || 1}">Tidak ada data.</td></tr>`;
+        }
+      };
+      draw('');
+      if ($('invSearch')) $('invSearch').oninput = (e) => draw(e.target.value);
     }
 
     async function dispatchPanel() {
       try {
         if (isTarikanSubmenu()) {
           return await renderTarikanPanel();
+        }
+        if (isInventorySubmenu()) {
+          return await renderInventoryPanel();
         }
         if (isRoutingNewSubmenu() && state.activeSubmenu) {
           return await renderRoutingNewPanel();
