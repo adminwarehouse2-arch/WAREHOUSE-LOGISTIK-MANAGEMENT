@@ -684,6 +684,8 @@
       await loadMasters(false);
       if (state.activeMenu === 'Master' && state.currentSheet) {
         await openMasterSheet(state.currentSheet, false);
+      } else if (typeof window.renderPanel === 'function') {
+        await window.renderPanel();
       }
     };
 
@@ -1769,6 +1771,9 @@
         if (isTarikanSubmenu()) {
           return await renderTarikanPanel();
         }
+        if (typeof window.isInventorySubmenu === 'function' && window.isInventorySubmenu() && typeof window.renderInventoryPanel === 'function') {
+          return await window.renderInventoryPanel();
+        }
         if (isRoutingNewSubmenu() && state.activeSubmenu) {
           return await renderRoutingNewPanel();
         }
@@ -1816,6 +1821,7 @@
   })();
   </script>
 
+  <script>
   (function() {
     const MONTHS_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const KAT2_MAP = {
@@ -1872,6 +1878,7 @@
       const s = String(state.activeSubmenu || '').trim().toUpperCase();
       return m === 'inventory' && ['IN', 'OUT', 'OUT CLOTER', 'STOCK'].includes(s);
     }
+    window.isInventorySubmenu = isInventorySubmenu;
 
     async function loadInventoryMasterLookups() {
       try {
@@ -1882,7 +1889,6 @@
         }
       } catch (_) {}
 
-      // Fallback dari sheet MASTER di API utama jika endpoint lookups belum ada
       try {
         const [ptRes, prodRes, locRes, k1Res, k2Res] = await Promise.all([
           api({ action: 'sheet', token: state.token, name: 'MASTER PT' }).catch(() => null),
@@ -1979,12 +1985,10 @@
           if (!matchedProd) matchedProd = p;
         }
       }
-
       if (!matchedProd) {
         const up = text.toUpperCase();
         matchedProd = prods.find(p => p.code && up.includes(p.code.toUpperCase())) || null;
       }
-
       return {
         gtinPack,
         gtinCtn,
@@ -2012,8 +2016,8 @@
       $('invModal').classList.remove('open');
     }
 
-    $('invCloseModalBtn').onclick = closeInvModal;
-    $('invCancelModalBtn').onclick = closeInvModal;
+    if ($('invCloseModalBtn')) $('invCloseModalBtn').onclick = closeInvModal;
+    if ($('invCancelModalBtn')) $('invCancelModalBtn').onclick = closeInvModal;
 
     function openInFormModal(modeType, onSuccess) {
       const isMake = modeType === 'MAKE_BARCODE';
@@ -2075,23 +2079,10 @@
             return;
           }
           const rowValues = [
-            $('inTgl').value,
-            $('inPt').value,
-            '',
-            $('inBarcode2').value,
-            '',
-            '',
-            code,
-            $('inNameMake').value,
-            $('inQtyMake').value,
-            $('inUnitMake').value,
-            formatDdMmmYyyy($('inExpMake').value),
-            $('inKat1').value,
-            $('inKat2').value,
-            $('inLoc').value,
-            'NEW',
-            $('inUser').value,
-            $('inKet').value
+            $('inTgl').value, $('inPt').value, '', $('inBarcode2').value, '', '',
+            code, $('inNameMake').value, $('inQtyMake').value, $('inUnitMake').value,
+            formatDdMmmYyyy($('inExpMake').value), $('inKat1').value, $('inKat2').value,
+            $('inLoc').value, 'NEW', $('inUser').value, $('inKet').value
           ];
           $('invSaveModalBtn').disabled = true;
           try {
@@ -2106,23 +2097,11 @@
           }
         } else {
           const rowValues = [
-            $('inTgl').value,
-            $('inPt').value,
-            $('inBarcode1').value,
-            '',
-            $('inGtinPack').value,
-            $('inGtinCtn').value,
-            $('inCode').value,
-            $('inName').value,
-            $('inQty').value,
-            $('inUnit').value,
-            formatDdMmmYyyy($('inExp').value),
-            $('inKat1').value,
-            $('inKat2').value,
-            $('inLoc').value,
-            'NEW',
-            $('inUser').value,
-            $('inKet').value
+            $('inTgl').value, $('inPt').value, $('inBarcode1').value, '',
+            $('inGtinPack').value, $('inGtinCtn').value, $('inCode').value, $('inName').value,
+            $('inQty').value, $('inUnit').value, formatDdMmmYyyy($('inExp').value),
+            $('inKat1').value, $('inKat2').value, $('inLoc').value, 'NEW',
+            $('inUser').value, $('inKet').value
           ];
           $('invSaveModalBtn').disabled = true;
           try {
@@ -2348,13 +2327,6 @@
 
       await reloadInv();
     };
-
-    const origDispatch = window.__whDispatchPanel;
-    window.__whDispatchPanel = async function() {
-      if (isInventorySubmenu()) return await window.renderInventoryPanel();
-      if (typeof origDispatch === 'function') return await origDispatch();
-    };
-    window.renderPanel = window.__whDispatchPanel;
   })();
   </script>
 
